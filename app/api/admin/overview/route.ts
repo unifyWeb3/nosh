@@ -8,6 +8,7 @@ import { serializeOrder } from "@/lib/order-view";
 import { getPlatformFeeKobo } from "@/lib/settings";
 import { requireAdminApi } from "@/lib/session";
 import { startOfDayLagos } from "@/lib/time";
+import { extractWebhookReference } from "@/lib/webhooks";
 
 export const dynamic = "force-dynamic";
 
@@ -24,7 +25,7 @@ export async function GET() {
     const db = getDb();
     const startOfToday = startOfDayLagos();
 
-    const [vendors, orders, payouts, paidToday, unpaid, openVendors, settingsRow] =
+    const [vendors, orders, payouts, paidToday, unpaid, openVendors, settingsRow, webhookEvents] =
       await Promise.all([
         db.vendor.findMany({
           orderBy: { name: "asc" },
@@ -70,6 +71,19 @@ export async function GET() {
         }),
         db.vendor.count({ where: { isOpen: true } }),
         db.setting.findUnique({ where: { key: "platformFeeKobo" } }),
+        db.webhookEvent.findMany({
+          orderBy: { receivedAt: "desc" },
+          take: 15,
+          select: {
+            id: true,
+            receivedAt: true,
+            processedAt: true,
+            sourceIp: true,
+            ipAllowed: true,
+            result: true,
+            body: true,
+          },
+        }),
       ]);
 
     return NextResponse.json({
@@ -100,6 +114,15 @@ export async function GET() {
         label: formatNaira(await getPlatformFeeKobo()),
         source: settingsRow ? "setting" : "env",
       },
+      webhooks: webhookEvents.map((event) => ({
+        id: event.id,
+        reference: extractWebhookReference(event.body),
+        receivedAt: event.receivedAt.toISOString(),
+        processedAt: event.processedAt?.toISOString() ?? null,
+        sourceIp: event.sourceIp,
+        ipAllowed: event.ipAllowed,
+        result: event.result,
+      })),
     });
   } catch (error) {
     return jsonError(error);

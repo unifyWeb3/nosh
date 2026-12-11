@@ -42,6 +42,16 @@ interface PayoutRow {
   completedAt: string | null;
 }
 
+interface WebhookRow {
+  id: string;
+  reference: string | null;
+  receivedAt: string;
+  processedAt: string | null;
+  sourceIp: string | null;
+  ipAllowed: boolean;
+  result: string | null;
+}
+
 interface Overview {
   stats: {
     paidOrdersToday: number;
@@ -55,6 +65,7 @@ interface Overview {
   orders: OrderView[];
   payouts: PayoutRow[];
   platformFee: { kobo: number; label: string; source: string };
+  webhooks: WebhookRow[];
 }
 
 interface Bank {
@@ -456,6 +467,73 @@ export function AdminConsole() {
                               Refund
                             </button>
                           ) : null}
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <div>
+            <div className="flex items-end justify-between gap-4">
+              <h2 className="text-xl text-forest">Webhook log</h2>
+              <p className="text-xs text-ink/45">Last 15 · newest first · webhooks trigger Verify, never mark paid alone</p>
+            </div>
+            <div className="table-wrap mt-3 bg-white/60">
+              <table className="data-table">
+                <thead>
+                  <tr>
+                    <th>Received</th>
+                    <th>Reference</th>
+                    <th>Result</th>
+                    <th>IP allowed</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {(data.webhooks ?? []).length === 0 ? (
+                    <tr>
+                      <td colSpan={4} className="text-ink/45">
+                        No webhooks received yet. Point Novac at /api/webhooks/novac (see the demo guide).
+                      </td>
+                    </tr>
+                  ) : (
+                    (data.webhooks ?? []).map((webhook) => (
+                      <tr key={webhook.id}>
+                        <td className="text-xs">
+                          {formatDateTimeLagos(webhook.receivedAt)}
+                          {webhook.processedAt ? (
+                            <p className="mt-1 text-[10px] text-ink/40">
+                              processed {formatDateTimeLagos(webhook.processedAt)}
+                            </p>
+                          ) : (
+                            <p className="mt-1 text-[10px] text-gold">pending</p>
+                          )}
+                        </td>
+                        <td>
+                          {webhook.reference ? (
+                            <Link
+                              href={`/o/${webhook.reference}`}
+                              className="font-mono text-xs text-forest"
+                            >
+                              {webhook.reference}
+                            </Link>
+                          ) : (
+                            <span className="text-xs text-ink/40">—</span>
+                          )}
+                        </td>
+                        <td className="max-w-[320px] text-xs">{webhook.result ?? "—"}</td>
+                        <td>
+                          <span
+                            className={
+                              webhook.ipAllowed
+                                ? "pill border-leaf/30 bg-leaf/10 text-forest"
+                                : "pill border-ink/15 bg-ink/5 text-ink/55"
+                            }
+                          >
+                            {webhook.ipAllowed ? "yes" : "no"}
+                          </span>
                         </td>
                       </tr>
                     ))
