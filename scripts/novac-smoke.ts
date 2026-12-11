@@ -49,6 +49,7 @@ async function main(): Promise<void> {
     redactSensitive,
     novacConfigSummary,
   } = await import("../lib/novac");
+  const { getAppUrl } = await import("../lib/env");
 
   const config = novacConfigSummary();
   console.log("Novac smoke check");
@@ -121,7 +122,7 @@ async function main(): Promise<void> {
     firstName: "Nosh",
     lastName: "Smoke",
     phoneNumber: "08000000000",
-    redirectUrl: "http://localhost:3000/o/" + reference,
+    redirectUrl: `${getAppUrl()}/o/${reference}`,
     description: "Nosh smoke check",
     checkoutTitle: "Nosh smoke check",
     metadata: { smoke: true },
