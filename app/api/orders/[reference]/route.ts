@@ -3,7 +3,7 @@ import { jsonError } from "@/lib/api";
 import { autoRejectOrderIfStale } from "@/lib/auto-reject";
 import { orderTimeline, serializeOrder } from "@/lib/order-view";
 import { getOrderByReference } from "@/lib/order-queries";
-import { syncPaymentForOrderPoll } from "@/lib/payments";
+import { isCheckoutRedirectReturn, syncPaymentForOrderPoll } from "@/lib/payments";
 
 export const dynamic = "force-dynamic";
 
@@ -14,7 +14,14 @@ export async function GET(
   try {
     const { reference } = await context.params;
     const url = new URL(request.url);
-    const redirectSource = url.searchParams.get("source") === "redirect";
+    const redirectSource = isCheckoutRedirectReturn(
+      {
+        source: url.searchParams.get("source"),
+        reference: url.searchParams.get("reference"),
+        status: url.searchParams.get("status"),
+      },
+      reference
+    );
 
     let order = await getOrderByReference(reference);
     if (!order) {

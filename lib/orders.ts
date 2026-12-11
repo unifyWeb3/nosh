@@ -237,7 +237,7 @@ export async function createOrderWithCheckout(
     firstName: names.firstName,
     lastName: names.lastName,
     phoneNumber: input.customerPhone,
-    redirectUrl: `${getAppUrl()}/o/${created.reference}?source=redirect`,
+    redirectUrl: `${getAppUrl()}/o/${created.reference}`,
     description: `Nosh order from ${vendor.name}`,
     checkoutTitle: `Nosh · ${vendor.name}`,
     metadata: {

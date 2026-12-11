@@ -413,6 +413,25 @@ export function normalizeNovacStatus(raw: string | null | undefined): PaymentSta
 }
 
 /**
+ * Whether the browser has returned from Novac checkout for this reference.
+ * Novac appends `?reference=…&status=…` to our redirectUrl; if the URL also
+ * carries our own `?source=redirect`, the result is a mangled
+ * `?source=redirect?reference=…`, so every form must be recognised.
+ */
+export function isCheckoutRedirectReturn(
+  params: {
+    source?: string | null;
+    reference?: string | null;
+    status?: string | null;
+  },
+  reference: string
+): boolean {
+  if (params.source?.startsWith("redirect")) return true;
+  if (params.reference && params.reference === reference) return true;
+  return false;
+}
+
+/**
  * Gate for student order-page polling.
  *
  * Verify must never be called before the checkout redirect has returned or a

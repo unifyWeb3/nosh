@@ -4,7 +4,7 @@ import { OrderTracker } from "@/components/order-tracker";
 import { autoRejectOrderIfStale } from "@/lib/auto-reject";
 import { orderTimeline, serializeOrder } from "@/lib/order-view";
 import { getOrderByReference } from "@/lib/order-queries";
-import { syncPaymentFromNovac } from "@/lib/payments";
+import { isCheckoutRedirectReturn, syncPaymentFromNovac } from "@/lib/payments";
 
 export const dynamic = "force-dynamic";
 
@@ -15,10 +15,11 @@ export const metadata: Metadata = {
 
 export default async function OrderPage(props: {
   params: Promise<{ reference: string }>;
-  searchParams: Promise<{ source?: string }>;
+  searchParams: Promise<{ source?: string; reference?: string; status?: string }>;
 }) {
   const { reference } = await props.params;
-  const { source } = await props.searchParams;
+  const { source, reference: queryReference, status: queryStatus } =
+    await props.searchParams;
 
   let order;
   try {
@@ -62,9 +63,16 @@ export default async function OrderPage(props: {
   }
 
   if (order.payment && order.payment.status !== "REFUNDED" && order.payment.status !== "REVERSED") {
-    // Returning from checkout is the fastest confirmation path. The webhook
-    // and the student poll remain independent triggers.
-    if (source === "redirect") {
+    // Returning from checkout is the fastest confirmation path. Novac
+    // appends ?reference=...&status=... to the redirectUrl, so recognise the
+    // return in every form it can take (see isCheckoutRedirectReturn). The
+    // webhook and the gated student poll remain independent triggers.
+    if (
+      isCheckoutRedirectReturn(
+        { source, reference: queryReference, status: queryStatus },
+        reference
+      )
+    ) {
       await syncPaymentFromNovac(reference, {
         source: "REDIRECT",
         force: true,

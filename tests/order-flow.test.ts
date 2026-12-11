@@ -1,6 +1,10 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { getDb } from "@/lib/db";
-import { syncPaymentForOrderPoll, syncPaymentFromNovac } from "@/lib/payments";
+import {
+  isCheckoutRedirectReturn,
+  syncPaymentForOrderPoll,
+  syncPaymentFromNovac,
+} from "@/lib/payments";
 import { processWebhookEvent, storeWebhookEvent } from "@/lib/webhooks";
 import { acceptOrder, collectOrderByCode, markOrderReady } from "@/lib/order-actions";
 import {
@@ -242,6 +246,30 @@ describe("verify-first payment flow", () => {
 });
 
 describe("order poll verify gating", () => {
+  it("recognises every Novac redirect-return form (including the mangled double-? one)", () => {
+    const ref = "NOSH-MAMAPUT-ABC12345";
+    expect(isCheckoutRedirectReturn({ source: "redirect" }, ref)).toBe(true);
+    // Novac appends ?reference=... to a redirectUrl that already has
+    // ?source=redirect, mangling the source value.
+    expect(
+      isCheckoutRedirectReturn(
+        { source: `redirect?reference=${ref}` },
+        ref
+      )
+    ).toBe(true);
+    // Clean form now used by order creation: Novac appends its own params.
+    expect(
+      isCheckoutRedirectReturn(
+        { reference: ref, status: "verification_pending" },
+        ref
+      )
+    ).toBe(true);
+    expect(isCheckoutRedirectReturn({}, ref)).toBe(false);
+    expect(
+      isCheckoutRedirectReturn({ reference: "NOSH-OTHER-REF", status: "successful" }, ref)
+    ).toBe(false);
+  });
+
   it("never calls Verify for an INITIATED payment with no redirect return and no webhook", async () => {
     const vendor = await createTestVendor();
     const { order, payment } = await createTestOrder({ vendorId: vendor.id });
