@@ -1,0 +1,122 @@
+import type { Metadata } from "next";
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import { OrderBuilder } from "@/components/order-builder";
+import { getVendorWithMenu } from "@/lib/orders";
+import { getPlatformFeeKobo } from "@/lib/settings";
+
+export const dynamic = "force-dynamic";
+
+export async function generateMetadata(props: {
+  params: Promise<{ slug: string }>;
+}): Promise<Metadata> {
+  const { slug } = await props.params;
+  try {
+    const vendor = await getVendorWithMenu(slug);
+    return {
+      title: vendor ? vendor.name : "Kitchen not found",
+      description: vendor
+        ? `Pre-order from ${vendor.name} on Nosh and collect with a pickup code.`
+        : undefined,
+    };
+  } catch {
+    return { title: "Kitchen" };
+  }
+}
+
+export default async function VendorPage(props: {
+  params: Promise<{ slug: string }>;
+}) {
+  const { slug } = await props.params;
+
+  let vendor;
+  try {
+    vendor = await getVendorWithMenu(slug);
+  } catch {
+    return (
+      <div className="shell py-16">
+        <div className="card mx-auto max-w-xl p-8">
+          <p className="eyebrow">Kitchen unavailable</p>
+          <h1 className="mt-2 text-3xl text-forest">The menu cannot load</h1>
+          <p className="mt-3 text-sm leading-6 text-ink/65">
+            The database is not reachable. Check{" "}
+            <code className="rounded bg-ink/5 px-1.5 py-0.5 font-mono text-xs">
+              DATABASE_URL
+            </code>{" "}
+            and run the seed. See the <Link href="/demo">demo guide</Link>.
+          </p>
+        </div>
+      </div>
+    );
+  }
+
+  if (!vendor) notFound();
+
+  const platformFeeKobo = await getPlatformFeeKobo().catch(() => 5000);
+  const available = vendor.menuItems.filter((item) => item.available);
+
+  return (
+    <div className="shell py-10 sm:py-14">
+      <Link
+        href="/"
+        className="text-xs font-semibold uppercase tracking-[0.14em] text-ink/45 no-underline hover:text-forest"
+      >
+        ← All kitchens
+      </Link>
+
+      <div className="mt-6 flex flex-wrap items-start justify-between gap-6 border-b border-ink/10 pb-8">
+        <div>
+          <div className="flex items-center gap-3">
+            <h1 className="text-4xl text-forest sm:text-5xl">{vendor.name}</h1>
+            <span
+              className={
+                vendor.isOpen
+                  ? "pill border-leaf/30 bg-leaf/10 text-forest"
+                  : "pill border-ink/15 bg-ink/5 text-ink/45"
+              }
+            >
+              {vendor.isOpen ? "Open" : "Closed"}
+            </span>
+          </div>
+          <p className="mt-2 text-sm text-ink/55">
+            {vendor.location} · about {vendor.prepMinutes} min prep · pickup
+            code at the counter
+          </p>
+        </div>
+        <div className="rounded-2xl border border-ink/10 bg-white/60 px-4 py-3 text-xs leading-5 text-ink/55">
+          <p className="font-semibold text-ink/70">How pickup works</p>
+          <p className="mt-1">
+            Order and pay now. The kitchen accepts it, then marks it ready. Show
+            your six-character code — it works once.
+          </p>
+        </div>
+      </div>
+
+      {!vendor.isOpen ? (
+        <div className="card mt-8 border-clay/25 bg-clay/5 p-6">
+          <p className="font-semibold text-clay">This kitchen is closed</p>
+          <p className="mt-1 text-sm text-ink/60">
+            You can look at the menu, but ordering is paused until it opens.
+          </p>
+        </div>
+      ) : null}
+
+      <OrderBuilder
+        vendor={{
+          slug: vendor.slug,
+          name: vendor.name,
+          isOpen: vendor.isOpen,
+          prepMinutes: vendor.prepMinutes,
+        }}
+        items={vendor.menuItems.map((item) => ({
+          id: item.id,
+          name: item.name,
+          description: item.description,
+          priceKobo: item.priceKobo,
+          available: item.available,
+        }))}
+        platformFeeKobo={platformFeeKobo}
+      />
+    </div>
+  );
+}

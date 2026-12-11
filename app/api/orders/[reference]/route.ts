@@ -1,0 +1,62 @@
+import { NextResponse } from "next/server";
+import { jsonError } from "@/lib/api";
+import { autoRejectOrderIfStale } from "@/lib/auto-reject";
+import { orderTimeline, serializeOrder } from "@/lib/order-view";
+import { getOrderByReference } from "@/lib/order-queries";
+import { syncPaymentFromNovac } from "@/lib/payments";
+
+export const dynamic = "force-dynamic";
+
+export async function GET(
+  request: Request,
+  context: { params: Promise<{ reference: string }> }
+) {
+  try {
+    const { reference } = await context.params;
+    const url = new URL(request.url);
+    const redirectSource = url.searchParams.get("source") === "redirect";
+
+    let order = await getOrderByReference(reference);
+    if (!order) {
+      return NextResponse.json(
+        { error: "No order found for that reference.", code: "NOT_FOUND" },
+        { status: 404 }
+      );
+    }
+
+    if (order.payment && !["REFUNDED", "REVERSED"].includes(order.payment.status)) {
+      // Verify-first polling. The service throttles POLL to once every 10 s;
+      // a return from checkout uses the REDIRECT source and is never throttled.
+      await syncPaymentFromNovac(reference, {
+        source: redirectSource ? "REDIRECT" : "POLL",
+        force: redirectSource,
+      }).catch((error) => {
+        console.error("[orders] verify failed", error);
+      });
+    }
+
+    order = await getOrderByReference(reference);
+    if (!order) {
+      return NextResponse.json({ error: "Order not found." }, { status: 404 });
+    }
+
+    if (order.status === "PAID" && order.paidAt) {
+      const rejected = await autoRejectOrderIfStale(order.id).catch(() => false);
+      if (rejected) {
+        order = await getOrderByReference(reference);
+      }
+    }
+
+    if (!order) {
+      return NextResponse.json({ error: "Order not found." }, { status: 404 });
+    }
+
+    const view = serializeOrder(order);
+    return NextResponse.json({
+      order: view,
+      timeline: orderTimeline(view),
+    });
+  } catch (error) {
+    return jsonError(error);
+  }
+}

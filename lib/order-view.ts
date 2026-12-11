@@ -1,0 +1,291 @@
+import type {
+  Order,
+  OrderStatus,
+  Payment,
+  PaymentEvent,
+  PaymentStatus,
+  Prisma,
+  Refund,
+  RefundStatus,
+  Vendor,
+} from "@prisma/client";
+
+export interface OrderItemView {
+  menuItemId: string;
+  name: string;
+  priceKobo: number;
+  quantity: number;
+}
+
+export interface PublicOrderView {
+  id: string;
+  reference: string;
+  status: OrderStatus;
+  vendor: {
+    id: string;
+    slug: string;
+    name: string;
+    location: string;
+    prepMinutes: number;
+  };
+  items: OrderItemView[];
+  customer: { name: string; phone: string; email: string };
+  pickupSlot: string;
+  pickupCode: string;
+  subtotalKobo: number;
+  platformFeeKobo: number;
+  totalKobo: number;
+  splitSettled: boolean;
+  createdAt: string;
+  paidAt: string | null;
+  acceptedAt: string | null;
+  readyAt: string | null;
+  collectedAt: string | null;
+  rejectedAt: string | null;
+  refundedAt: string | null;
+  rejectionReason: string | null;
+  payment: {
+    reference: string;
+    status: PaymentStatus;
+    channel: string | null;
+    novacFee: number;
+    verifiedAt: string | null;
+    lastVerifyAt: string | null;
+    lastVerifyError: string | null;
+    events: Array<{
+      fromStatus: PaymentStatus | null;
+      toStatus: PaymentStatus;
+      source: string;
+      createdAt: string;
+    }>;
+  } | null;
+  refunds: Array<{
+    reference: string;
+    status: RefundStatus;
+    amountKobo: number;
+    createdAt: string;
+  }>;
+}
+
+type OrderWithRelations = Order & {
+  vendor: Pick<Vendor, "id" | "slug" | "name" | "location" | "prepMinutes">;
+  payment:
+    | (Payment & { events: PaymentEvent[]; refunds: Refund[] })
+    | null;
+};
+
+export function toOrderItems(itemsJson: Prisma.JsonValue): OrderItemView[] {
+  if (!Array.isArray(itemsJson)) return [];
+  return itemsJson
+    .map((entry) => {
+      if (!entry || typeof entry !== "object" || Array.isArray(entry)) return null;
+      const record = entry as Record<string, unknown>;
+      const menuItemId =
+        typeof record.menuItemId === "string" ? record.menuItemId : "";
+      const name = typeof record.name === "string" ? record.name : "Item";
+      const priceKobo =
+        typeof record.priceKobo === "number" ? record.priceKobo : 0;
+      const quantity = typeof record.quantity === "number" ? record.quantity : 1;
+      return menuItemId ? { menuItemId, name, priceKobo, quantity } : null;
+    })
+    .filter((item): item is OrderItemView => item !== null);
+}
+
+export function serializeOrder(order: OrderWithRelations): PublicOrderView {
+  return {
+    id: order.id,
+    reference: order.reference,
+    status: order.status,
+    vendor: {
+      id: order.vendor.id,
+      slug: order.vendor.slug,
+      name: order.vendor.name,
+      location: order.vendor.location,
+      prepMinutes: order.vendor.prepMinutes,
+    },
+    items: toOrderItems(order.itemsJson),
+    customer: {
+      name: order.customerName,
+      phone: order.customerPhone,
+      email: order.customerEmail,
+    },
+    pickupSlot: order.pickupSlot,
+    pickupCode: order.pickupCode,
+    subtotalKobo: order.subtotalKobo,
+    platformFeeKobo: order.platformFeeKobo,
+    totalKobo: order.totalKobo,
+    splitSettled: order.splitSettled,
+    createdAt: order.createdAt.toISOString(),
+    paidAt: order.paidAt?.toISOString() ?? null,
+    acceptedAt: order.acceptedAt?.toISOString() ?? null,
+    readyAt: order.readyAt?.toISOString() ?? null,
+    collectedAt: order.collectedAt?.toISOString() ?? null,
+    rejectedAt: order.rejectedAt?.toISOString() ?? null,
+    refundedAt: order.refundedAt?.toISOString() ?? null,
+    rejectionReason: order.rejectionReason,
+    payment: order.payment
+      ? {
+          reference: order.payment.reference,
+          status: order.payment.status,
+          channel: order.payment.channel,
+          novacFee: order.payment.novacFee,
+          verifiedAt: order.payment.verifiedAt?.toISOString() ?? null,
+          lastVerifyAt: order.payment.lastVerifyAt?.toISOString() ?? null,
+          lastVerifyError: order.payment.lastVerifyError,
+          events: order.payment.events.map((event) => ({
+            fromStatus: event.fromStatus,
+            toStatus: event.toStatus,
+            source: event.source,
+            createdAt: event.createdAt.toISOString(),
+          })),
+        }
+      : null,
+    refunds: order.payment
+      ? order.payment.refunds.map((refund) => ({
+          reference: refund.reference,
+          status: refund.status,
+          amountKobo: refund.amountKobo,
+          createdAt: refund.createdAt.toISOString(),
+        }))
+      : [],
+  };
+}
+
+export function orderTimeline(order: PublicOrderView): Array<{
+  key: string;
+  label: string;
+  at: string | null;
+  state: "done" | "active" | "failed" | "pending";
+  note?: string;
+}> {
+  const paidSource = order.payment?.events.find(
+    (event) => event.toStatus === "SUCCESSFUL"
+  )?.source;
+
+  const entries: Array<{
+    key: string;
+    label: string;
+    at: string | null;
+    state: "done" | "active" | "failed" | "pending";
+    note?: string;
+  }> = [
+    {
+      key: "created",
+      label: "Order placed",
+      at: order.createdAt,
+      state: "done" as const,
+    },
+    {
+      key: "paid",
+      label:
+        order.payment?.status === "SUCCESSFUL" ||
+        order.payment?.status === "REFUNDED" ||
+        order.payment?.status === "REVERSED"
+          ? "Paid — verified with Novac"
+          : "Awaiting payment",
+      at: order.paidAt,
+      state: order.paidAt ? ("done" as const) : ("active" as const),
+      note: paidSource ? sourceLabel(paidSource) : undefined,
+    },
+    {
+      key: "accepted",
+      label: "Accepted by kitchen",
+      at: order.acceptedAt,
+      state: order.acceptedAt
+        ? ("done" as const)
+        : order.status === "PAID"
+          ? ("active" as const)
+          : ("pending" as const),
+    },
+    {
+      key: "ready",
+      label: "Ready for pickup",
+      at: order.readyAt,
+      state: order.readyAt
+        ? ("done" as const)
+        : order.status === "ACCEPTED"
+          ? ("active" as const)
+          : ("pending" as const),
+    },
+    {
+      key: "collected",
+      label: "Collected",
+      at: order.collectedAt,
+      state: order.collectedAt
+        ? ("done" as const)
+        : order.status === "READY"
+          ? ("active" as const)
+          : ("pending" as const),
+    },
+  ];
+
+  if (order.rejectedAt) {
+    entries.push({
+      key: "rejected",
+      label: "Rejected by kitchen",
+      at: order.rejectedAt,
+      state: "failed" as const,
+      note: order.rejectionReason ?? undefined,
+    });
+  }
+
+  if (order.payment?.status === "FAILED") {
+    entries.push({
+      key: "payment-failed",
+      label: "Payment failed",
+      at: order.payment.events.find((event) => event.toStatus === "FAILED")?.createdAt ?? null,
+      state: "failed" as const,
+    });
+  }
+  if (order.payment?.status === "ABANDONED") {
+    entries.push({
+      key: "payment-abandoned",
+      label: "Payment abandoned",
+      at: order.payment.events.find((event) => event.toStatus === "ABANDONED")?.createdAt ?? null,
+      state: "failed" as const,
+    });
+  }
+
+  if (order.refundedAt) {
+    const refund = order.refunds[0];
+    entries.push({
+      key: "refunded",
+      label:
+        refund?.status === "SIMULATED"
+          ? "Refund (simulated in test mode)"
+          : refund?.status === "PENDING"
+            ? "Refund processing"
+            : "Refunded",
+      at: order.refundedAt,
+      state: "done" as const,
+      note: refund
+        ? `${refund.reference} · ${refund.status.toLowerCase()}`
+        : undefined,
+    });
+  } else if (order.refunds[0]) {
+    entries.push({
+      key: "refund-pending",
+      label: "Refund requested",
+      at: order.refunds[0].createdAt,
+      state: "active" as const,
+      note: order.refunds[0].status,
+    });
+  }
+
+  return entries;
+}
+
+function sourceLabel(source: string): string {
+  switch (source) {
+    case "WEBHOOK":
+      return "confirmed by webhook + Verify";
+    case "REDIRECT":
+      return "confirmed on return from checkout";
+    case "POLL":
+      return "confirmed by verification poll";
+    case "VERIFY":
+      return "confirmed by Verify";
+    default:
+      return "confirmed with Novac";
+  }
+}

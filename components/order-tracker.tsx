@@ -1,0 +1,398 @@
+"use client";
+
+import { useCallback, useEffect, useRef, useState } from "react";
+import Link from "next/link";
+import { formatNaira } from "@/lib/money";
+import { formatDateTimeLagos, formatTimeLagos } from "@/lib/time";
+
+export interface OrderView {
+  id: string;
+  reference: string;
+  status: string;
+  vendor: {
+    id: string;
+    slug: string;
+    name: string;
+    location: string;
+    prepMinutes: number;
+  };
+  items: Array<{
+    menuItemId: string;
+    name: string;
+    priceKobo: number;
+    quantity: number;
+  }>;
+  customer: { name: string; phone: string; email: string };
+  pickupSlot: string;
+  pickupCode: string;
+  subtotalKobo: number;
+  platformFeeKobo: number;
+  totalKobo: number;
+  splitSettled: boolean;
+  createdAt: string;
+  paidAt: string | null;
+  acceptedAt: string | null;
+  readyAt: string | null;
+  collectedAt: string | null;
+  rejectedAt: string | null;
+  refundedAt: string | null;
+  rejectionReason: string | null;
+  payment: {
+    reference: string;
+    status: string;
+    channel: string | null;
+    novacFee: number;
+    verifiedAt: string | null;
+    lastVerifyAt: string | null;
+    lastVerifyError: string | null;
+    events: Array<{
+      fromStatus: string | null;
+      toStatus: string;
+      source: string;
+      createdAt: string;
+    }>;
+  } | null;
+  refunds: Array<{
+    reference: string;
+    status: string;
+    amountKobo: number;
+    createdAt: string;
+  }>;
+}
+
+export interface TimelineEntry {
+  key: string;
+  label: string;
+  at: string | null;
+  state: "done" | "active" | "failed" | "pending";
+  note?: string;
+}
+
+const FINAL = new Set(["COLLECTED", "REFUNDED", "PAYMENT_FAILED", "ABANDONED"]);
+
+const STATUS_COPY: Record<
+  string,
+  { label: string; tone: string; blurb: string }
+> = {
+  AWAITING_PAYMENT: {
+    label: "Awaiting payment",
+    tone: "border-gold/40 bg-gold/10 text-[#7c5c1d]",
+    blurb: "We have not received a verified payment yet. This page refreshes itself.",
+  },
+  PAID: {
+    label: "Paid · waiting for kitchen",
+    tone: "border-leaf/35 bg-leaf/10 text-forest",
+    blurb: "Payment verified with Novac. The kitchen has 10 minutes to accept.",
+  },
+  ACCEPTED: {
+    label: "Accepted",
+    tone: "border-leaf/35 bg-leaf/10 text-forest",
+    blurb: "The kitchen is cooking. Head over when it is ready.",
+  },
+  READY: {
+    label: "Ready for pickup",
+    tone: "border-forest/30 bg-forest text-paper",
+    blurb: "Show your pickup code at the counter. It works once.",
+  },
+  COLLECTED: {
+    label: "Collected",
+    tone: "border-ink/15 bg-ink/5 text-ink/60",
+    blurb: "Enjoy. This order is closed.",
+  },
+  REJECTED: {
+    label: "Rejected · refund started",
+    tone: "border-clay/35 bg-clay/10 text-clay",
+    blurb: "The kitchen could not take this order. Your refund has been started.",
+  },
+  REFUNDED: {
+    label: "Refunded",
+    tone: "border-clay/30 bg-clay/5 text-clay",
+    blurb: "This order was refunded. Check the refund line below.",
+  },
+  PAYMENT_FAILED: {
+    label: "Payment failed",
+    tone: "border-clay/35 bg-clay/10 text-clay",
+    blurb: "Novac did not confirm this payment. Nothing was sent to the kitchen.",
+  },
+  ABANDONED: {
+    label: "Payment abandoned",
+    tone: "border-ink/20 bg-ink/5 text-ink/60",
+    blurb: "Checkout was not completed. Nothing was sent to the kitchen.",
+  },
+};
+
+export function OrderTracker({
+  initialOrder,
+  initialTimeline,
+}: {
+  initialOrder: OrderView;
+  initialTimeline: TimelineEntry[];
+}) {
+  const [order, setOrder] = useState(initialOrder);
+  const [timeline, setTimeline] = useState(initialTimeline);
+  const [lastChecked, setLastChecked] = useState<Date>(new Date());
+  const [refreshing, setRefreshing] = useState(false);
+  const inFlight = useRef(false);
+
+  const refresh = useCallback(async () => {
+    if (inFlight.current) return;
+    inFlight.current = true;
+    setRefreshing(true);
+    try {
+      const response = await fetch(
+        `/api/orders/${encodeURIComponent(initialOrder.reference)}`,
+        { cache: "no-store" }
+      );
+      if (!response.ok) return;
+      const data = (await response.json()) as {
+        order: OrderView;
+        timeline: TimelineEntry[];
+      };
+      setOrder(data.order);
+      setTimeline(data.timeline);
+      setLastChecked(new Date());
+    } catch {
+      // Keep the last known state; the next poll will try again.
+    } finally {
+      inFlight.current = false;
+      setRefreshing(false);
+    }
+  }, [initialOrder.reference]);
+
+  useEffect(() => {
+    if (FINAL.has(order.status)) return;
+    const timer = window.setInterval(() => {
+      void refresh();
+    }, 4000);
+    return () => window.clearInterval(timer);
+  }, [order.status, refresh]);
+
+  const status = STATUS_COPY[order.status] ?? {
+    label: order.status,
+    tone: "border-ink/15 bg-ink/5 text-ink/60",
+    blurb: "",
+  };
+  const paid = Boolean(order.paidAt);
+
+  return (
+    <div className="grid gap-8 lg:grid-cols-[1.35fr_1fr] lg:items-start">
+      <div className="space-y-6">
+        <div className="card p-6 sm:p-8">
+          <div className="flex flex-wrap items-start justify-between gap-4">
+            <div>
+              <p className="eyebrow">Order {order.reference}</p>
+              <h1 className="mt-2 text-3xl text-forest sm:text-4xl">
+                {order.vendor.name}
+              </h1>
+              <p className="mt-1 text-sm text-ink/50">
+                {order.vendor.location} · pickup {order.pickupSlot}
+              </p>
+            </div>
+            <span className={`pill ${status.tone}`}>{status.label}</span>
+          </div>
+
+          <p className="mt-5 max-w-xl text-sm leading-6 text-ink/60">
+            {status.blurb}
+          </p>
+
+          <div className="mt-7 grid gap-4 sm:grid-cols-[1fr_auto] sm:items-center">
+            <div className="rounded-2xl border border-dashed border-ink/20 bg-paper/60 px-5 py-4">
+              <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-ink/45">
+                Pickup code
+              </p>
+              {paid ? (
+                <p className="mt-1 font-mono text-4xl font-bold tracking-[0.24em] text-clay">
+                  {order.pickupCode}
+                </p>
+              ) : (
+                <p className="mt-2 text-sm text-ink/40">
+                  Released after Novac Verify confirms payment.
+                </p>
+              )}
+            </div>
+            <div className="text-xs leading-5 text-ink/45 sm:text-right">
+              <p>Placed {formatDateTimeLagos(order.createdAt)}</p>
+              {order.readyAt ? (
+                <p className="font-semibold text-forest">
+                  Ready at {formatTimeLagos(order.readyAt)}
+                </p>
+              ) : order.acceptedAt ? (
+                <p>
+                  Accepted at {formatTimeLagos(order.acceptedAt)} · ~
+                  {order.vendor.prepMinutes} min
+                </p>
+              ) : null}
+              <p className="mt-1 flex items-center gap-1.5 sm:justify-end">
+                <span
+                  className={
+                    refreshing
+                      ? "h-1.5 w-1.5 rounded-full bg-gold"
+                      : "h-1.5 w-1.5 rounded-full bg-leaf"
+                  }
+                />
+                {FINAL.has(order.status)
+                  ? "Final state"
+                  : `Live · checked ${formatTimeLagos(lastChecked)}`}
+              </p>
+            </div>
+          </div>
+        </div>
+
+        <div className="card p-6 sm:p-8">
+          <h2 className="text-xl text-forest">Timeline</h2>
+          <ol className="mt-5">
+            {timeline.map((entry, index) => {
+              const isLast = index === timeline.length - 1;
+              const dot =
+                entry.state === "done"
+                  ? "border-forest bg-forest text-paper"
+                  : entry.state === "failed"
+                    ? "border-clay bg-clay text-white"
+                    : entry.state === "active"
+                      ? "border-gold bg-gold/20 text-[#7c5c1d]"
+                      : "border-ink/20 bg-paper text-ink/30";
+              return (
+                <li key={entry.key} className="relative flex gap-4 pb-6 last:pb-0">
+                  {!isLast ? (
+                    <span
+                      className="absolute left-[13px] top-7 h-full w-px bg-ink/10"
+                      aria-hidden="true"
+                    />
+                  ) : null}
+                  <span
+                    className={`relative z-10 mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full border text-[11px] font-bold ${dot}`}
+                  >
+                    {entry.state === "done" ? "✓" : entry.state === "failed" ? "×" : ""}
+                  </span>
+                  <div className="min-w-0">
+                    <p
+                      className={
+                        entry.state === "pending"
+                          ? "text-sm text-ink/40"
+                          : "text-sm font-medium text-ink/80"
+                      }
+                    >
+                      {entry.label}
+                    </p>
+                    <p className="mt-0.5 text-xs text-ink/40">
+                      {entry.at
+                        ? formatDateTimeLagos(entry.at)
+                        : entry.state === "active"
+                          ? "In progress"
+                          : "Waiting"}
+                      {entry.note ? ` · ${entry.note}` : ""}
+                    </p>
+                  </div>
+                </li>
+              );
+            })}
+          </ol>
+        </div>
+      </div>
+
+      <aside className="space-y-6">
+        <div className="ticket p-6">
+          <h2 className="text-lg text-forest">Your order</h2>
+          <ul className="mt-4 space-y-2 border-b border-dashed border-ink/15 pb-4 text-sm">
+            {order.items.map((item) => (
+              <li
+                key={`${item.menuItemId}-${item.name}`}
+                className="flex justify-between gap-3"
+              >
+                <span className="text-ink/75">
+                  {item.name}
+                  <span className="ml-1.5 font-mono text-xs text-ink/45">
+                    ×{item.quantity}
+                  </span>
+                </span>
+                <span className="font-mono text-xs text-ink/60">
+                  {formatNaira(item.priceKobo * item.quantity)}
+                </span>
+              </li>
+            ))}
+          </ul>
+          <dl className="mt-4 space-y-2 text-sm">
+            <div className="flex justify-between text-ink/60">
+              <dt>Subtotal</dt>
+              <dd className="font-mono text-xs">{formatNaira(order.subtotalKobo)}</dd>
+            </div>
+            <div className="flex justify-between text-ink/60">
+              <dt>Platform fee</dt>
+              <dd className="font-mono text-xs">
+                {formatNaira(order.platformFeeKobo)}
+              </dd>
+            </div>
+            <div className="flex justify-between font-semibold text-forest">
+              <dt>Paid</dt>
+              <dd className="font-mono text-sm">{formatNaira(order.totalKobo)}</dd>
+            </div>
+          </dl>
+          <p className="mt-4 text-[11px] leading-5 text-ink/40">
+            {order.customer.name} · {order.customer.phone}
+          </p>
+        </div>
+
+        {order.payment ? (
+          <div className="card p-5 text-xs leading-5 text-ink/55">
+            <p className="eyebrow">Payment record</p>
+            <dl className="mt-3 space-y-1.5">
+              <div className="flex justify-between gap-3">
+                <dt>Novac status</dt>
+                <dd className="font-mono">{order.payment.status}</dd>
+              </div>
+              <div className="flex justify-between gap-3">
+                <dt>Reference</dt>
+                <dd className="truncate font-mono">{order.payment.reference}</dd>
+              </div>
+              <div className="flex justify-between gap-3">
+                <dt>Channel</dt>
+                <dd>{order.payment.channel ?? "—"}</dd>
+              </div>
+              <div className="flex justify-between gap-3">
+                <dt>Verified</dt>
+                <dd>
+                  {order.payment.verifiedAt
+                    ? formatDateTimeLagos(order.payment.verifiedAt)
+                    : "Not yet"}
+                </dd>
+              </div>
+              <div className="flex justify-between gap-3">
+                <dt>Novac fee</dt>
+                <dd className="font-mono">{formatNaira(order.payment.novacFee)}</dd>
+              </div>
+            </dl>
+            {order.payment.lastVerifyError ? (
+              <p className="mt-3 rounded-lg bg-clay/5 p-2 text-[11px] text-clay">
+                Last Verify: {order.payment.lastVerifyError}
+              </p>
+            ) : null}
+            {order.refunds.length > 0 ? (
+              <div className="mt-4 border-t border-ink/10 pt-3">
+                <p className="font-semibold uppercase tracking-[0.1em] text-ink/45">
+                  Refund
+                </p>
+                {order.refunds.map((refund) => (
+                  <p key={refund.reference} className="mt-1">
+                    {refund.status === "SIMULATED"
+                      ? "Simulated in test mode"
+                      : refund.status.toLowerCase()}{" "}
+                    · {formatNaira(refund.amountKobo)}
+                  </p>
+                ))}
+              </div>
+            ) : null}
+          </div>
+        ) : null}
+
+        <div className="flex flex-wrap gap-3">
+          <Link href={`/v/${order.vendor.slug}`} className="btn-ghost no-underline">
+            Back to {order.vendor.name}
+          </Link>
+          <button type="button" onClick={() => void refresh()} className="btn-ghost">
+            Check now
+          </button>
+        </div>
+      </aside>
+    </div>
+  );
+}

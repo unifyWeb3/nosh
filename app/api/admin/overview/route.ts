@@ -1,0 +1,107 @@
+import { NextResponse } from "next/server";
+import { jsonError } from "@/lib/api";
+import { autoRejectStaleOrders } from "@/lib/auto-reject";
+import { getDb } from "@/lib/db";
+import { formatNaira } from "@/lib/money";
+import { orderInclude } from "@/lib/order-queries";
+import { serializeOrder } from "@/lib/order-view";
+import { getPlatformFeeKobo } from "@/lib/settings";
+import { requireAdminApi } from "@/lib/session";
+import { startOfDayLagos } from "@/lib/time";
+
+export const dynamic = "force-dynamic";
+
+export async function GET() {
+  try {
+    await requireAdminApi();
+
+    // Admin page load is one of the lazy enforcement points for the
+    // 10-minute accept rule.
+    await autoRejectStaleOrders({ limit: 20 }).catch((error) => {
+      console.error("[admin] auto-reject failed", error);
+    });
+
+    const db = getDb();
+    const startOfToday = startOfDayLagos();
+
+    const [vendors, orders, payouts, paidToday, unpaid, openVendors, settingsRow] =
+      await Promise.all([
+        db.vendor.findMany({
+          orderBy: { name: "asc" },
+          select: {
+            id: true,
+            slug: true,
+            name: true,
+            location: true,
+            isOpen: true,
+            prepMinutes: true,
+            payoutBankCode: true,
+            payoutAccountNumber: true,
+            payoutAccountName: true,
+            splitReferenceCode: true,
+            menuItems: { orderBy: [{ sortOrder: "asc" }, { name: "asc" }] },
+          },
+        }),
+        db.order.findMany({
+          orderBy: { createdAt: "desc" },
+          take: 40,
+          include: orderInclude,
+        }),
+        db.payout.findMany({
+          orderBy: { createdAt: "desc" },
+          take: 12,
+          include: { vendor: { select: { name: true } } },
+        }),
+        db.order.aggregate({
+          where: {
+            paidAt: { gte: startOfToday },
+            status: { in: ["PAID", "ACCEPTED", "READY", "COLLECTED", "REJECTED", "REFUNDED"] },
+          },
+          _sum: { totalKobo: true, platformFeeKobo: true },
+          _count: { _all: true },
+        }),
+        db.order.aggregate({
+          where: {
+            status: "COLLECTED",
+            payoutId: null,
+            splitSettled: false,
+          },
+          _sum: { subtotalKobo: true },
+        }),
+        db.vendor.count({ where: { isOpen: true } }),
+        db.setting.findUnique({ where: { key: "platformFeeKobo" } }),
+      ]);
+
+    return NextResponse.json({
+      stats: {
+        paidOrdersToday: paidToday._count._all,
+        paidVolumeTodayKobo: paidToday._sum.totalKobo ?? 0,
+        feesTodayKobo: paidToday._sum.platformFeeKobo ?? 0,
+        unpaidPayoutsKobo: unpaid._sum.subtotalKobo ?? 0,
+        openVendors,
+        totalVendors: vendors.length,
+      },
+      vendors,
+      orders: orders.map(serializeOrder),
+      payouts: payouts.map((payout) => ({
+        id: payout.id,
+        reference: payout.reference,
+        vendorName: payout.vendor.name,
+        amountKobo: payout.amountKobo,
+        status: payout.status,
+        orderCount: payout.orderIds.length,
+        narration: payout.narration,
+        failureReason: payout.failureReason,
+        createdAt: payout.createdAt.toISOString(),
+        completedAt: payout.completedAt?.toISOString() ?? null,
+      })),
+      platformFee: {
+        kobo: await getPlatformFeeKobo(),
+        label: formatNaira(await getPlatformFeeKobo()),
+        source: settingsRow ? "setting" : "env",
+      },
+    });
+  } catch (error) {
+    return jsonError(error);
+  }
+}

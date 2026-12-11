@@ -1,0 +1,374 @@
+# Nosh
+
+**Campus food pre-order for OAU.** Order ahead from the kitchens you already
+know, pay with Novac, and collect with a six-character pickup code.
+
+Built for the **GDG OAU × Novac Builders Jam 2026**.
+
+Nosh is a working pickup-first ordering system, not a food-delivery clone:
+
+- Students order from a kitchen's live menu and pay on Novac checkout.
+- A kitchen ticket exists only after **Novac Verify** matches the payment's
+  reference, amount and currency.
+- Vendors accept within 10 minutes or the order is refused and refunded in full.
+- A six-character pickup code is consumed exactly once.
+- Collected subtotal balances settle to vendors in daily payout batches.
+- Admin manages menus, refunds, payout details, the platform fee and settlements.
+
+---
+
+## Demo
+
+The seed is idempotent and creates three kitchens, fifteen menu items, past
+collected orders and one settlement batch.
+
+```bash
+npm install
+cp .env.example .env.local   # fill DATABASE_URL, ADMIN_PASSWORD, Novac keys
+npm run db:push
+npm run seed
+npm run dev
+```
+
+| Surface | URL | Login |
+| --- | --- | --- |
+| Student | `/` and `/v/mama-put` | none |
+| Vendor console | `/vendor` | kitchen dropdown + PIN `123456` |
+| Admin console | `/admin` | `ADMIN_PASSWORD` from the environment |
+| Demo guide | `/demo` | none |
+| Health | `/api/health` | none |
+
+Seeded kitchens: **Mama Put Kitchen** (`/v/mama-put`), **Suya Spot**
+(`/v/suya-spot`) and **Green Bowl** (`/v/green-bowl`).
+
+Each seeded kitchen has five items, six past collected orders and its payout
+account. **Mama Put has one seeded settlement batch** covering two orders; it is
+labelled `SIMULATED` because no real transfer was made for demo data.
+
+### Judge path
+
+1. Open `/v/mama-put`, add items, and submit the order form. The order is created
+   as `AWAITING_PAYMENT`; it is not visible to the kitchen.
+2. Complete the Novac checkout when keys are configured. You return to
+   `/o/NOSH-...?source=redirect`, which runs Verify immediately.
+3. Confirm the order turns `PAID` only with a matching reference, amount and
+   currency. The order page shows the Novac status, channel and verification
+   time.
+4. Sign in at `/vendor` as Mama Put with `123456`. Accept, mark ready, and collect
+   with the student's six-character code. The console polls every five seconds
+   and chimes on a new paid order.
+5. Leave a paid order unaccepted for ten minutes to see the automatic reject and
+   full refund.
+6. Sign in at `/admin` and open **Settlements** to run a payout batch. Vendors are
+   paid the subtotal of `COLLECTED`, not-yet-paid-out orders. The platform fee
+   stays with Nosh. Test-mode refusals are recorded as `SIMULATED`.
+
+---
+
+## How the payment path works
+
+```
+Student checkout
+      │
+      ▼
+POST /api/orders ──► Order(AWAITING_PAYMENT) + Payment(INITIATED)
+      │
+      ▼
+Novac /api/v1/initiate ──► paymentRedirectUrl
+      │
+      ▼
+Novac hosted checkout
+      │
+      ├── webhook ─────────────┐
+      ├── return redirect ─────┤──► Verify (reference + amount + currency)
+      └── student page poll ───┘         │
+                                        ▼
+                             Payment(SUCCESSFUL), Order(PAID)
+                                        │
+                                        ▼
+                                  kitchen sees it
+```
+
+**Verify-first is the rule.** The webhook, the return redirect and the page poll
+are triggers only. None of them can move an order to `PAID`. Only
+`syncPaymentFromNovac()` can, and only after `validateVerification()` confirms:
+
+1. Novac reports a successful Verify call.
+2. The reference matches the payment record.
+3. The **amount** matches the payment amount, in kobo.
+4. The currency is `NGN`.
+5. The Verify response carries real payment evidence — a non-empty channel,
+   `card.last4Digits`, or `transferDetail.accountNumber` — or a successful
+   webhook for the reference was received. Novac test mode reports
+   `successful` for initiated-but-unpaid checkouts with all evidence fields
+   empty; those stay `PENDING` and polling continues.
+
+`chargedAmount` is displayed for reconciliation but is never the match field —
+Novac may add its fee on top of the requested amount.
+
+### Money
+
+- All database amounts are **integer kobo**.
+- Novac takes and returns **naira**.
+- Conversion happens only at the API boundary:
+  - outbound `amount` / split `split_value`: `koboToNaira()`
+  - inbound `amount`, `fee`, `chargedAmount`, balances: `nairaToKobo()`
+- There are no float amounts in storage and no `*100` sprinkled through the UI.
+- The platform fee is integer kobo (`PLATFORM_FEE_KOBO`, default `5000` = ₦50) and
+  is overridable from the admin `Setting`.
+
+### Status machines
+
+Payments: `INITIATED → PENDING → SUCCESSFUL → REFUNDED` plus `FAILED`,
+`ABANDONED` and `REVERSED`. A later `SUCCESSFUL` may override `FAILED` or
+`ABANDONED` because Novac retries and events can arrive out of order. A
+successful payment is never downgraded.
+
+Orders: `AWAITING_PAYMENT → PAID → ACCEPTED → READY → COLLECTED`, with
+`REJECTED → REFUNDED`, `PAYMENT_FAILED` and `ABANDONED` branches.
+
+### Webhooks
+
+`POST /api/webhooks/novac` stores every payload in `WebhookEvent` before doing
+anything else. Processing is idempotent: duplicate deliveries do not duplicate
+the status transition. Webhooks are acknowledged immediately and processed
+after the response.
+
+Novac does not send a signature header, so the payload is never trusted. The
+source IP is recorded and checked against `NOVAC_WEBHOOK_IP`; in test mode a
+mismatch is logged but accepted, in live mode it is rejected only when
+`ENFORCE_WEBHOOK_IP=true`.
+
+### Refunds and the 10-minute rule
+
+- A vendor reject or admin refund always refunds the **full verified amount**.
+- In test mode, if Novac refuses a refund, the refund is recorded as `SIMULATED`
+  and labelled in the UI. It is never presented as a real refund.
+- A `PAID` order not accepted within 10 minutes is rejected and refunded. Because
+  the free deployment has no always-on worker, the rule runs lazily on vendor
+  dashboard, student order page and admin page loads, plus the optional
+  `GET/POST /api/cron/auto-reject` endpoint protected by `CRON_SECRET`.
+
+### Payouts
+
+- Batch = sum of `COLLECTED` orders where `payoutId` is null and `splitSettled`
+  is false.
+- The vendor receives the **subtotal only**; the platform fee stays with Nosh.
+- A Novac bank account-name check must succeed before the transfer.
+- Payouts are behind `FEATURE_PAYOUTS`.
+- Test-mode refusals are recorded as `SIMULATED` and labelled. Live failures
+  release the orders back to the unassigned pool and mark the batch `FAILED`.
+
+### Split payments
+
+`FEATURE_SPLIT=true` enables an optional Novac split at checkout, using the
+vendor's `splitReferenceCode` and the order subtotal (naira, flat). If Novac
+refuses the split, checkout automatically retries without it and the order
+settles later through normal payouts. Split is **off by default**.
+
+---
+
+## Novac endpoints used
+
+Base URL: `https://api.novacpayment.com` (`NOVAC_API_BASE_URL`).
+
+| Capability | Endpoint | Key |
+| --- | --- | --- |
+| Initiate checkout | `POST /api/v1/initiate` | public first, secret on 401/403 |
+| Verify | `GET /api/v1/checkout/{reference}/verify` | secret |
+| Verify fallback | `GET /api/v1/transaction/{reference}/verify` | secret |
+| Refund | `POST /api/v1/refund` | secret |
+| Partial refund | `POST /api/v1/partial-refund` | secret |
+| Refund status | `GET /api/v1/refund/{reference}` | secret |
+| Bank list | `GET /api/v1/banks/NG` | secret |
+| Bank name check | `POST /api/v1/banks/account/verify` | secret |
+| Payout transfer | `POST /api/v1/transfers` | secret |
+| Transfer status | `GET /api/v1/transfers/{reference}` | secret |
+| Balance | `GET /api/v1/balance/NGN` | secret |
+| Checkout virtual account | `POST /api/v1/virtual-account` | secret |
+| Virtual-account banks | `GET /api/v1/virtual-accounts/bank-list` | secret |
+
+The key choice is centralised in `NOVAC_KEY_POLICY` in `lib/novac.ts` and can be
+overridden per endpoint with `NOVAC_KEY_OVERRIDES`, for example
+`{"initiate":"secret"}`. The client retries once with the other key on
+`401`/`403` and records which key worked in `NovacLog`.
+
+Documented verify statuses mapped by the client: `pending`,
+`verification_pending`, `successful`, `failed`, `abandoned`, `reversed`. Extra
+spellings are mapped defensively.
+
+### Smoke check
+
+```bash
+npm run smoke
+# or: npx tsx scripts/novac-smoke.ts
+```
+
+The script loads `.env.local` / `.env`, initiates a ₦100 checkout, prints the
+HTTP status, key kind and the full redacted request/response, then verifies the
+reference and prints the mapped amount/currency. It exits non-zero on failure.
+With no keys it explains what is missing instead of pretending to pass.
+
+> **Current status (2026-12-11):** the smoke run passes against Novac test
+> mode — initiate succeeds with the public key, Verify with the secret key.
+> Two test-mode quirks are now handled and documented in `DECISIONS.md` with
+> full before/after Verify responses: Verify reports `successful` for
+> initiated-but-unpaid checkouts (Nosh stays `PENDING` until real payment
+> evidence or a successful webhook arrives), and the hosted checkout page's
+> fee step currently returns HTTP 400 in test mode.
+
+---
+
+## Run it
+
+### Requirements
+
+- Node 20+
+- PostgreSQL 14+ (Neon, Vercel Postgres, Supabase, or local)
+
+### Setup
+
+```bash
+npm install
+cp .env.example .env.local
+# fill DATABASE_URL, ADMIN_PASSWORD, ADMIN_SESSION_SECRET and Novac keys
+npx prisma generate
+npm run db:push
+npm run seed
+npm run dev
+```
+
+Open <http://localhost:3000>. Without Novac keys the UI still works, but
+checkout fails honestly and the order is recorded as failed rather than paid.
+
+### Environment
+
+Every variable is listed in `.env.example`. Required for a working payment flow:
+
+| Variable | Purpose |
+| --- | --- |
+| `DATABASE_URL` | Postgres connection string |
+| `ADMIN_PASSWORD` | Admin console password |
+| `ADMIN_SESSION_SECRET` | HMAC secret for cookies (falls back to `ADMIN_PASSWORD`) |
+| `NOVAC_PUBLIC_KEY` / `NOVAC_SECRET_KEY` | Novac API keys |
+| `NOVAC_MODE` | `test` or `live`; inferred from keys when omitted |
+| `NEXT_PUBLIC_APP_URL` | Public base URL for Novac redirects |
+| `PLATFORM_FEE_KOBO` | Default platform fee in kobo |
+| `FEATURE_PAYOUTS` | Enable settlement batches |
+| `FEATURE_SPLIT` | Enable optional split settlement |
+| `CRON_SECRET` | Protects the optional auto-reject cron endpoint |
+
+See `.env.example` for the full list, including webhook IP controls and key
+overrides.
+
+### Tests
+
+```bash
+npm test
+npm run build
+```
+
+Tests start an embedded PostgreSQL instance on port `55439`, push the Prisma
+schema into `nosh_test`, and use a fake Novac gateway. **Novac is mocked only in
+tests**; no test contacts the real API. The suite covers:
+
+- naira/kobo conversion, the 100× amount mistake, and the Verify gate
+  (reference, amount, currency, `chargedAmount` ignored)
+- payment and order status machines
+- verify-first flow: a mismatched Verify leaves the order unpaid
+- webhook idempotency and out-of-order success after failure
+- pickup code consumption exactly once
+- reject/refund, test-mode `SIMULATED` refunds, and the 10-minute auto-reject
+- payout batching: subtotal only, idempotent, excludes split-settled orders,
+  test-mode `SIMULATED` payouts
+
+### Deploy
+
+1. Create a Postgres database and set `DATABASE_URL` on the host.
+2. Set every required variable from `.env.example` in the hosting dashboard.
+   Never commit `.env` or `.env.local`.
+3. Set `NEXT_PUBLIC_APP_URL` to the public URL.
+4. Run `npx prisma db push` (or `prisma migrate deploy` if you adopt migrations)
+   and `npm run seed` against the production database.
+5. Point the Novac webhook at `https://<host>/api/webhooks/novac`.
+6. For automatic 10-minute rejects, call `/api/cron/auto-reject` with
+   `Authorization: Bearer $CRON_SECRET` from a scheduler; otherwise lazy
+   enforcement still applies whenever the dashboards are opened.
+
+---
+
+## Architecture
+
+```
+app/
+  page.tsx                    landing / kitchens
+  v/[slug]/                   menu + cart + checkout form
+  o/[reference]/              student ticket, pickup code and timeline
+  vendor/                     PIN login, live order board, collect
+  admin/                      menus, refunds, payouts, settings
+  demo/                       judge guide and seeded logins
+  api/
+    orders/                   create order, student poll + verify
+    webhooks/novac/           store-then-process webhook
+    vendor/                   login, dashboard poll, actions, collect, settings
+    admin/                    login, overview, vendors, menu, refunds, payouts, settings
+    cron/auto-reject/         optional protected worker
+    health/                   DB + config presence
+components/
+  order-builder.tsx           cart and checkout form
+  order-tracker.tsx           student live ticket
+  vendor-console.tsx          kitchen board, chime, pickup code
+  admin-console.tsx           operations console
+lib/
+  novac.ts                    client, key policy, field mapping, logging
+  payments.ts                 Verify-first state transitions
+  refunds.ts                  full refunds + SIMULATED fallback
+  payouts.ts                  settlement batches + name check
+  webhooks.ts                 idempotent trigger handling
+  orders.ts                   order creation + initiate + split fallback
+  money.ts                    kobo <-> naira
+  auth.ts / session.ts        scrypt PINs and HMAC cookies
+prisma/
+  schema.prisma               Nosh data model
+  seed.ts                     idempotent demo
+scripts/
+  novac-smoke.ts              real Novac smoke check
+```
+
+Key data rules:
+
+- `Payment` is one-per-order (`orderId` unique).
+- `PaymentEvent` records every real payment transition with its source.
+- `WebhookEvent` stores the raw payload, source IP, allowlist result and outcome.
+- `NovacLog` stores redacted request/response pairs.
+- `Payout.orderIds` plus `Order.payoutId` make batch membership explicit.
+- `Refund` rows keep the provider reference, amount and failure reason.
+
+---
+
+## Security notes
+
+- Vendor PINs are hashed with scrypt; sessions are HMAC-signed httpOnly cookies.
+- Admin uses one password (`ADMIN_PASSWORD`) with a signed session; there is no
+  user table by design.
+- Webhook payloads are never trusted; Verify is authoritative.
+- No secrets are committed. `.env`, `.env.local` and `.next` are ignored.
+- API errors do not echo keys. `NovacLog` redacts key material.
+- Pickup codes are unique per vendor and can only be consumed once.
+
+## What is deliberately not built
+
+- Student accounts, saved cards and order history across devices.
+- Delivery riders — Nosh is pickup only.
+- Ratings, favourites and push notifications.
+- Partial refunds from the UI (the Novac partial-refund client exists; the
+  product refunds the full verified amount).
+- A multi-admin role model. One admin password is the whole role system.
+- Always-on background workers. The 10-minute rule is lazy plus optional cron.
+
+## Team
+
+Built at GDG OAU × Novac Builders Jam 2026.
+
+- Product and engineering: Nosh
+- Payments: [Novac](https://novacpayment.com)

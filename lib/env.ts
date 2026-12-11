@@ -1,0 +1,136 @@
+export type NovacMode = "test" | "live";
+
+function optional(name: string): string | undefined {
+  const value = process.env[name];
+  return value && value.trim().length > 0 ? value.trim() : undefined;
+}
+
+export function getDatabaseUrl(): string {
+  const url = optional("DATABASE_URL");
+  if (!url) {
+    throw new Error("DATABASE_URL is not set. Copy .env.example to .env.local.");
+  }
+  return url;
+}
+
+export function getAdminPassword(): string | null {
+  return optional("ADMIN_PASSWORD") ?? null;
+}
+
+export function getSessionSecret(): string {
+  const secret =
+    optional("ADMIN_SESSION_SECRET") ?? optional("ADMIN_PASSWORD");
+  if (!secret) {
+    throw new Error(
+      "ADMIN_SESSION_SECRET or ADMIN_PASSWORD must be set to sign sessions."
+    );
+  }
+  return secret;
+}
+
+export function getNovacPublicKey(): string | null {
+  return optional("NOVAC_PUBLIC_KEY") ?? null;
+}
+
+export function getNovacSecretKey(): string | null {
+  return optional("NOVAC_SECRET_KEY") ?? null;
+}
+
+export function getNovacBaseUrl(): string {
+  return (optional("NOVAC_API_BASE_URL") ?? "https://api.novacpayment.com").replace(
+    /\/+$/,
+    ""
+  );
+}
+
+export function getNovacTimeoutMs(): number {
+  const parsed = Number(optional("NOVAC_TIMEOUT_MS") ?? "20000");
+  return Number.isFinite(parsed) && parsed >= 1000 ? parsed : 20000;
+}
+
+export function getNovacMode(): NovacMode {
+  const explicit = optional("NOVAC_MODE")?.toLowerCase();
+  if (explicit === "test" || explicit === "live") return explicit;
+
+  const fingerprints = [getNovacPublicKey(), getNovacSecretKey()]
+    .filter((key): key is string => Boolean(key))
+    .join(" ")
+    .toLowerCase();
+
+  // Novac keys are not documented to carry a test/live prefix. When the mode
+  // cannot be inferred we default to test, which makes the TEST MODE badge
+  // visible rather than silently presenting test data as live.
+  if (/(^|[^a-z])live([^a-z]|$)|_live_/.test(fingerprints)) return "live";
+  return "test";
+}
+
+export function isTestMode(): boolean {
+  return getNovacMode() === "test";
+}
+
+export function novacKeysPresent(): boolean {
+  return Boolean(getNovacPublicKey() && getNovacSecretKey());
+}
+
+export function getFeatureVirtualAccount(): boolean {
+  return (optional("FEATURE_VIRTUAL_ACCOUNT") ?? "true") === "true";
+}
+
+export function getFeaturePayouts(): boolean {
+  return (optional("FEATURE_PAYOUTS") ?? "true") === "true";
+}
+
+export function getFeatureSplit(): boolean {
+  return (optional("FEATURE_SPLIT") ?? "false") === "true";
+}
+
+export function getEnforceWebhookIp(): boolean {
+  return (optional("ENFORCE_WEBHOOK_IP") ?? "false") === "true";
+}
+
+export function getWebhookAllowedIp(): string {
+  return optional("NOVAC_WEBHOOK_IP") ?? "18.233.137.110";
+}
+
+export function getVirtualAccountBankCode(): string | null {
+  return optional("NOVAC_VA_BANK_CODE") ?? null;
+}
+
+export function getVirtualAccountExpiryMinutes(): number {
+  const parsed = Number(optional("NOVAC_VA_EXPIRY_MINUTES") ?? "20");
+  return Number.isFinite(parsed) && parsed > 0 ? Math.floor(parsed) : 20;
+}
+
+export function getAllowedPaymentOptions(): string {
+  return optional("NOVAC_ALLOWED_PAYMENT_OPTIONS") ?? "CARD,PWBT,USSD";
+}
+
+export function getAppUrl(): string {
+  const explicit = optional("NEXT_PUBLIC_APP_URL");
+  if (explicit) return explicit.replace(/\/+$/, "");
+  if (optional("VERCEL_URL")) {
+    return `https://${optional("VERCEL_URL")}`;
+  }
+  return "http://localhost:3000";
+}
+
+export function getPlatformFeeKoboFromEnv(): number {
+  const parsed = Number(optional("PLATFORM_FEE_KOBO") ?? "5000");
+  return Number.isFinite(parsed) && parsed >= 0 ? Math.floor(parsed) : 5000;
+}
+
+export function getCronSecret(): string | null {
+  return optional("CRON_SECRET") ?? null;
+}
+
+/** Lists every env var the app reads, for /api/health. */
+export function envPresence(): Record<string, boolean> {
+  return {
+    DATABASE_URL: Boolean(optional("DATABASE_URL")),
+    ADMIN_PASSWORD: Boolean(optional("ADMIN_PASSWORD")),
+    ADMIN_SESSION_SECRET: Boolean(optional("ADMIN_SESSION_SECRET")),
+    NOVAC_PUBLIC_KEY: Boolean(optional("NOVAC_PUBLIC_KEY")),
+    NOVAC_SECRET_KEY: Boolean(optional("NOVAC_SECRET_KEY")),
+    NEXT_PUBLIC_APP_URL: Boolean(optional("NEXT_PUBLIC_APP_URL")),
+  };
+}

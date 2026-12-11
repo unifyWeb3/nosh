@@ -1,0 +1,177 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --font-sans: "Avenir Next", "Segoe UI", "Helvetica Neue", Arial, sans-serif;
+  --font-display: "Iowan Old Style", "Palatino Linotype", "Book Antiqua", Georgia,
+    serif;
+}
+
+@layer base {
+  html {
+    scroll-behavior: smooth;
+  }
+
+  body {
+    @apply bg-paper text-ink antialiased;
+    background-image: radial-gradient(
+        circle at 12% 8%,
+        rgba(196, 155, 74, 0.14),
+        transparent 34%
+      ),
+      radial-gradient(circle at 88% 0%, rgba(61, 122, 97, 0.12), transparent 30%);
+    background-attachment: fixed;
+  }
+
+  ::selection {
+    background: #123e31;
+    color: #f6f2e9;
+  }
+
+  h1,
+  h2,
+  h3 {
+    @apply font-display;
+    letter-spacing: -0.02em;
+  }
+
+  a {
+    @apply underline-offset-4;
+  }
+
+  input,
+  select,
+  textarea {
+    @apply text-ink;
+  }
+}
+
+@layer components {
+  .shell {
+    @apply mx-auto w-full max-w-6xl px-5 sm:px-8;
+  }
+
+  .eyebrow {
+    @apply text-[11px] font-semibold uppercase tracking-[0.18em] text-moss;
+  }
+
+  .btn {
+    @apply inline-flex items-center justify-center gap-2 rounded-full border border-transparent px-5 py-2.5 text-sm font-semibold transition disabled:cursor-not-allowed disabled:opacity-45;
+  }
+
+  .btn-primary {
+    @apply btn bg-forest text-paper hover:bg-moss;
+  }
+
+  .btn-ghost {
+    @apply btn border-forest/25 bg-transparent text-forest hover:border-forest hover:bg-forest/5;
+  }
+
+  .btn-clay {
+    @apply btn bg-clay text-white hover:bg-[#a84d31];
+  }
+
+  .btn-small {
+    @apply rounded-full px-3 py-1.5 text-xs font-semibold;
+  }
+
+  .card {
+    @apply rounded-3xl border border-ink/10 bg-white/70 shadow-card backdrop-blur-sm;
+  }
+
+  .ticket {
+    @apply relative rounded-2xl border border-ink/15 bg-white;
+  }
+
+  .ticket::before,
+  .ticket::after {
+    content: "";
+    position: absolute;
+    top: 50%;
+    width: 18px;
+    height: 18px;
+    border-radius: 9999px;
+    background: #f6f2e9;
+    border: 1px solid rgba(24, 34, 29, 0.15);
+    transform: translateY(-50%);
+  }
+
+  .ticket::before {
+    left: -10px;
+    clip-path: inset(50% 0 0 50%);
+  }
+
+  .ticket::after {
+    right: -10px;
+    clip-path: inset(50% 50% 0 0);
+  }
+
+  .field {
+    @apply w-full rounded-xl border border-ink/20 bg-white px-3.5 py-2.5 text-sm outline-none transition placeholder:text-ink/35 focus:border-moss focus:ring-2 focus:ring-moss/20;
+  }
+
+  .label {
+    @apply mb-1.5 block text-xs font-semibold uppercase tracking-[0.12em] text-ink/60;
+  }
+
+  .pill {
+    @apply inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-semibold uppercase tracking-[0.08em];
+  }
+
+  .table-wrap {
+    @apply overflow-x-auto rounded-2xl border border-ink/10;
+  }
+
+  .data-table {
+    @apply w-full text-left text-sm;
+  }
+
+  .data-table th {
+    @apply border-b border-ink/10 bg-sand/40 px-3 py-2.5 text-[10px] font-semibold uppercase tracking-[0.12em] text-ink/55;
+  }
+
+  .data-table td {
+    @apply border-b border-ink/5 px-3 py-3 align-top;
+  }
+
+  .data-table tr:last-child td {
+    @apply border-b-0;
+  }
+}
+
+@layer utilities {
+  .text-balance {
+    text-wrap: balance;
+  }
+
+  .grain {
+    background-image: repeating-linear-gradient(
+      0deg,
+      rgba(24, 34, 29, 0.025) 0,
+      rgba(24, 34, 29, 0.025) 1px,
+      transparent 1px,
+      transparent 4px
+    );
+  }
+}
+
+@keyframes nosh-pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.35;
+  }
+}
+
+.live-dot {
+  animation: nosh-pulse 1.8s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .live-dot {
+    animation: none;
+  }
+}

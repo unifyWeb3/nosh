@@ -1,0 +1,796 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import Link from "next/link";
+import { formatNaira } from "@/lib/money";
+import { formatDateTimeLagos, formatTimeLagos, relativeFromNow } from "@/lib/time";
+import type { OrderView } from "@/components/order-tracker";
+
+interface VendorSummary {
+  id: string;
+  slug: string;
+  name: string;
+  isOpen: boolean;
+}
+
+interface DashboardData {
+  vendor: {
+    id: string;
+    slug: string;
+    name: string;
+    location: string;
+    isOpen: boolean;
+    prepMinutes: number;
+    hasPayoutDetails: boolean;
+  };
+  stats: {
+    todayTakingsKobo: number;
+    todayCollectedCount: number;
+    unpaidCollectedKobo: number;
+  };
+  orders: OrderView[];
+  payouts: Array<{
+    id: string;
+    reference: string;
+    amountKobo: number;
+    status: string;
+    orderCount: number;
+    createdAt: string;
+    completedAt: string | null;
+    failureReason: string | null;
+  }>;
+}
+
+const ACTIVE = new Set(["PAID", "ACCEPTED", "READY"]);
+
+function playNewOrderChime() {
+  try {
+    const Ctor =
+      window.AudioContext ??
+      (window as unknown as { webkitAudioContext?: typeof AudioContext })
+        .webkitAudioContext;
+    if (!Ctor) return;
+    const context = new Ctor();
+    const notes = [660, 880, 1046];
+    notes.forEach((frequency, index) => {
+      const oscillator = context.createOscillator();
+      const gain = context.createGain();
+      oscillator.type = "sine";
+      oscillator.frequency.value = frequency;
+      const start = context.currentTime + index * 0.12;
+      gain.gain.setValueAtTime(0.0001, start);
+      gain.gain.exponentialRampToValueAtTime(0.16, start + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.0001, start + 0.18);
+      oscillator.connect(gain);
+      gain.connect(context.destination);
+      oscillator.start(start);
+      oscillator.stop(start + 0.2);
+    });
+    window.setTimeout(() => void context.close().catch(() => undefined), 900);
+  } catch {
+    // Sound is an enhancement; the visual state still updates.
+  }
+}
+
+export function VendorConsole() {
+  const [vendors, setVendors] = useState<VendorSummary[]>([]);
+  const [vendorSlug, setVendorSlug] = useState("");
+  const [pin, setPin] = useState("");
+  const [loginError, setLoginError] = useState<string | null>(null);
+  const [loggingIn, setLoggingIn] = useState(false);
+
+  const [data, setData] = useState<DashboardData | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [sessionExpired, setSessionExpired] = useState(false);
+  const [soundOn, setSoundOn] = useState(true);
+  const [newOrderIds, setNewOrderIds] = useState<Set<string>>(new Set());
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [busyOrderId, setBusyOrderId] = useState<string | null>(null);
+  const [collectCode, setCollectCode] = useState("");
+  const [collectMessage, setCollectMessage] = useState<string | null>(null);
+  const [collecting, setCollecting] = useState(false);
+
+  const seenPaid = useRef<Set<string> | null>(null);
+  const soundRef = useRef(soundOn);
+  soundRef.current = soundOn;
+
+  useEffect(() => {
+    fetch("/api/vendors")
+      .then((response) => (response.ok ? response.json() : { vendors: [] }))
+      .then((payload: { vendors?: VendorSummary[] }) => {
+        const list = payload.vendors ?? [];
+        setVendors(list);
+        if (list.length > 0) {
+          setVendorSlug((current) => current || list[0].slug);
+        }
+      })
+      .catch(() => setVendors([]));
+  }, []);
+
+  const applyData = useCallback((next: DashboardData) => {
+    setData(next);
+    const paid = next.orders.filter((order) => order.status === "PAID");
+    if (seenPaid.current === null) {
+      seenPaid.current = new Set(paid.map((order) => order.id));
+      return;
+    }
+    const fresh = paid.filter((order) => !seenPaid.current?.has(order.id));
+    paid.forEach((order) => seenPaid.current?.add(order.id));
+    if (fresh.length > 0) {
+      setNewOrderIds(new Set(fresh.map((order) => order.id)));
+      if (soundRef.current) playNewOrderChime();
+    }
+  }, []);
+
+  const load = useCallback(
+    async (showSpinner = false) => {
+      if (showSpinner) setLoading(true);
+      try {
+        const response = await fetch("/api/vendor/dashboard", {
+          cache: "no-store",
+        });
+        if (response.status === 401) {
+          setSessionExpired(true);
+          setData(null);
+          return;
+        }
+        if (!response.ok) return;
+        const payload = (await response.json()) as DashboardData;
+        setSessionExpired(false);
+        applyData(payload);
+      } catch {
+        // Leave the last snapshot in place.
+      } finally {
+        if (showSpinner) setLoading(false);
+      }
+    },
+    [applyData]
+  );
+
+  useEffect(() => {
+    void load(true);
+  }, [load]);
+
+  useEffect(() => {
+    if (!data) return;
+    const timer = window.setInterval(() => void load(false), 5000);
+    return () => window.clearInterval(timer);
+  }, [data, load]);
+
+  async function login(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setLoggingIn(true);
+    setLoginError(null);
+    try {
+      const response = await fetch("/api/vendor/login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ vendorSlug, pin }),
+      });
+      const payload = (await response.json().catch(() => ({}))) as {
+        error?: string;
+      };
+      if (!response.ok) {
+        setLoginError(payload.error ?? "Could not sign in.");
+        return;
+      }
+      setPin("");
+      seenPaid.current = null;
+      await load(true);
+    } catch {
+      setLoginError("Network error. Try again.");
+    } finally {
+      setLoggingIn(false);
+    }
+  }
+
+  async function logout() {
+    await fetch("/api/vendor/logout", { method: "POST" }).catch(() => undefined);
+    setData(null);
+    setSessionExpired(true);
+    seenPaid.current = null;
+  }
+
+  async function act(orderId: string, action: "accept" | "ready" | "reject") {
+    if (busyOrderId) return;
+    let reason: string | undefined;
+    if (action === "reject") {
+      const confirmed = window.confirm(
+        "Reject this order and refund the student in full?"
+      );
+      if (!confirmed) return;
+      reason = "Kitchen rejected the order";
+    }
+    setBusyOrderId(orderId);
+    setActionError(null);
+    try {
+      const response = await fetch(`/api/vendor/orders/${orderId}/action`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action, ...(reason ? { reason } : {}) }),
+      });
+      const payload = (await response.json().catch(() => ({}))) as {
+        error?: string;
+        refund?: { simulated?: boolean };
+      };
+      if (!response.ok) {
+        setActionError(payload.error ?? "The action failed.");
+        return;
+      }
+      setNewOrderIds((current) => {
+        const next = new Set(current);
+        next.delete(orderId);
+        return next;
+      });
+      await load(false);
+      if (payload.refund?.simulated) {
+        setActionError(
+          "Refund recorded as SIMULATED — Novac refused it in test mode."
+        );
+      }
+    } catch {
+      setActionError("Network error. Try again.");
+    } finally {
+      setBusyOrderId(null);
+    }
+  }
+
+  async function toggleOpen() {
+    if (!data) return;
+    const next = !data.vendor.isOpen;
+    setData({ ...data, vendor: { ...data.vendor, isOpen: next } });
+    const response = await fetch("/api/vendor/settings", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ isOpen: next }),
+    }).catch(() => null);
+    if (!response?.ok) {
+      setActionError("Could not change open state.");
+      await load(false);
+    }
+  }
+
+  async function collect(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (collecting) return;
+    setCollecting(true);
+    setCollectMessage(null);
+    try {
+      const response = await fetch("/api/vendor/collect", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ code: collectCode }),
+      });
+      const payload = (await response.json().catch(() => ({}))) as {
+        error?: string;
+        order?: OrderView;
+      };
+      if (!response.ok || !payload.order) {
+        setCollectMessage(payload.error ?? "That code did not match a ready order.");
+        return;
+      }
+      setCollectMessage(
+        `Collected ${payload.order.pickupCode} · ${formatNaira(payload.order.totalKobo)} order for ${payload.order.customer.name}.`
+      );
+      setCollectCode("");
+      await load(false);
+    } catch {
+      setCollectMessage("Network error. Try again.");
+    } finally {
+      setCollecting(false);
+    }
+  }
+
+  const grouped = useMemo(() => {
+    const orders = data?.orders ?? [];
+    return {
+      paid: orders.filter((order) => order.status === "PAID"),
+      accepted: orders.filter((order) => order.status === "ACCEPTED"),
+      ready: orders.filter((order) => order.status === "READY"),
+      done: orders.filter((order) => !ACTIVE.has(order.status)),
+    };
+  }, [data]);
+
+  if (!data) {
+    return (
+      <div className="shell flex min-h-[70vh] items-center py-12">
+        <div className="mx-auto grid w-full max-w-4xl gap-8 md:grid-cols-[1.1fr_1fr] md:items-center">
+          <div>
+            <p className="eyebrow">Vendor console</p>
+            <h1 className="mt-3 text-balance text-4xl text-forest sm:text-5xl">
+              The kitchen side of Nosh.
+            </h1>
+            <p className="mt-4 max-w-md text-sm leading-6 text-ink/65">
+              Paid orders arrive here after Novac Verify. Accept within 10
+              minutes, mark ready, and collect with the student&apos;s code. The
+              page refreshes every five seconds and chimes on a new order.
+            </p>
+            <ul className="mt-6 space-y-2 text-sm text-ink/60">
+              <li>· No payment confirmation, no ticket.</li>
+              <li>· Unaccepted orders refund automatically after 10 minutes.</li>
+              <li>· Collected subtotals settle in the daily payout batch.</li>
+            </ul>
+          </div>
+
+          <div className="card p-6 sm:p-8">
+            <h2 className="text-xl text-forest">Sign in</h2>
+            <p className="mt-1 text-xs text-ink/45">
+              Choose your kitchen and enter the six-digit PIN.
+            </p>
+            {sessionExpired ? (
+              <p className="mt-4 rounded-xl border border-gold/30 bg-gold/10 p-3 text-xs text-[#7c5c1d]">
+                Session ended. Sign in again to keep the console open.
+              </p>
+            ) : null}
+            <form onSubmit={login} className="mt-5 space-y-4">
+              <div>
+                <label className="label" htmlFor="vendor-slug">
+                  Kitchen
+                </label>
+                <select
+                  id="vendor-slug"
+                  className="field"
+                  value={vendorSlug}
+                  onChange={(event) => setVendorSlug(event.target.value)}
+                  required
+                >
+                  {vendors.length === 0 ? (
+                    <option value="">No kitchens loaded — run the seed</option>
+                  ) : (
+                    vendors.map((vendor) => (
+                      <option key={vendor.id} value={vendor.slug}>
+                        {vendor.name}
+                      </option>
+                    ))
+                  )}
+                </select>
+              </div>
+              <div>
+                <label className="label" htmlFor="pin">
+                  PIN
+                </label>
+                <input
+                  id="pin"
+                  className="field font-mono tracking-[0.3em]"
+                  value={pin}
+                  onChange={(event) =>
+                    setPin(event.target.value.replace(/\D/g, "").slice(0, 6))
+                  }
+                  inputMode="numeric"
+                  autoComplete="one-time-code"
+                  placeholder="••••••"
+                  required
+                  pattern="\d{6}"
+                />
+              </div>
+              {loginError ? (
+                <p className="rounded-xl border border-clay/30 bg-clay/5 p-3 text-xs text-clay">
+                  {loginError}
+                </p>
+              ) : null}
+              <button
+                type="submit"
+                className="btn-primary w-full"
+                disabled={loggingIn || !vendorSlug}
+              >
+                {loggingIn ? "Signing in…" : "Open the console"}
+              </button>
+            </form>
+            <p className="mt-4 text-[11px] leading-5 text-ink/40">
+              Demo kitchens use PIN <span className="font-mono">123456</span>.
+              See the <Link href="/demo">demo guide</Link>.
+            </p>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="shell py-8">
+      <div className="flex flex-wrap items-start justify-between gap-4 border-b border-ink/10 pb-6">
+        <div>
+          <p className="eyebrow">Vendor console</p>
+          <h1 className="mt-1 text-3xl text-forest">{data.vendor.name}</h1>
+          <p className="mt-1 text-sm text-ink/50">{data.vendor.location}</p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="pill border-leaf/30 bg-leaf/10 text-forest">
+            <span className="h-1.5 w-1.5 rounded-full bg-leaf live-dot" />
+            Polling every 5s
+          </span>
+          <button
+            type="button"
+            onClick={() => setSoundOn((value) => !value)}
+            className="btn-ghost btn-small"
+            aria-pressed={soundOn}
+          >
+            {soundOn ? "Sound on" : "Sound off"}
+          </button>
+          <button type="button" onClick={toggleOpen} className="btn-ghost btn-small">
+            {data.vendor.isOpen ? "Close kitchen" : "Open kitchen"}
+          </button>
+          <button type="button" onClick={logout} className="btn-ghost btn-small">
+            Sign out
+          </button>
+        </div>
+      </div>
+
+      {!data.vendor.isOpen ? (
+        <div className="mt-5 rounded-xl border border-clay/25 bg-clay/5 p-3 text-xs text-clay">
+          Your kitchen is closed. Students can see the menu but cannot place
+          orders.
+        </div>
+      ) : null}
+      {!data.vendor.hasPayoutDetails ? (
+        <div className="mt-5 rounded-xl border border-gold/35 bg-gold/10 p-3 text-xs text-[#7c5c1d]">
+          No payout bank details on file. Ask the admin to add them before the
+          next settlement.
+        </div>
+      ) : null}
+      {actionError ? (
+        <div className="mt-5 flex items-start justify-between gap-4 rounded-xl border border-clay/30 bg-clay/5 p-3 text-xs text-clay">
+          <p>{actionError}</p>
+          <button
+            type="button"
+            onClick={() => setActionError(null)}
+            className="font-semibold"
+          >
+            Dismiss
+          </button>
+        </div>
+      ) : null}
+
+      <div className="mt-6 grid gap-4 sm:grid-cols-3">
+        <div className="card p-5">
+          <p className="text-[10px] font-semibold uppercase tracking-[0.14em] text-ink/45">
+            Today · collected
+          </p>
+          <p className="mt-2 font-display text-3xl text-forest">
+            {formatNaira(data.stats.todayTakingsKobo)}
+          </p>
+          <p className="mt-1 text-xs text-ink/45">
+            {data.stats.todayCollectedCount} order
+            {data.stats.todayCollectedCount === 1 ? "" : "s"} · subtotal only
+          </p>
+        </div>
+        <div className="card p-5">
+          <p className="text-[10px] font-semibold uppercase tracking-[0.14em] text-ink/45">
+            Awaiting payout
+          </p>
+          <p className="mt-2 font-display text-3xl text-forest">
+            {formatNaira(data.stats.unpaidCollectedKobo)}
+          </p>
+          <p className="mt-1 text-xs text-ink/45">
+            Collected, not yet in a settlement batch
+          </p>
+        </div>
+        <div className="card p-5">
+          <p className="text-[10px] font-semibold uppercase tracking-[0.14em] text-ink/45">
+            In the kitchen
+          </p>
+          <p className="mt-2 font-display text-3xl text-forest">
+            {grouped.paid.length + grouped.accepted.length + grouped.ready.length}
+          </p>
+          <p className="mt-1 text-xs text-ink/45">
+            {grouped.paid.length} new · {grouped.accepted.length} cooking ·{" "}
+            {grouped.ready.length} ready
+          </p>
+        </div>
+      </div>
+
+      <form
+        onSubmit={collect}
+        className="card mt-6 flex flex-wrap items-end gap-4 p-5"
+      >
+        <div className="min-w-[180px] flex-1">
+          <label className="label" htmlFor="collect-code">
+            Collect a ready order
+          </label>
+          <input
+            id="collect-code"
+            className="field font-mono text-lg uppercase tracking-[0.3em]"
+            value={collectCode}
+            onChange={(event) =>
+              setCollectCode(
+                event.target.value.toUpperCase().replace(/[^0-9A-Z]/g, "").slice(0, 6)
+              )
+            }
+            placeholder="7KD9AM"
+            maxLength={6}
+            autoComplete="off"
+          />
+        </div>
+        <button
+          type="submit"
+          className="btn-primary"
+          disabled={collecting || collectCode.length !== 6}
+        >
+          {collecting ? "Checking…" : "Collect order"}
+        </button>
+        {collectMessage ? (
+          <p className="w-full text-xs text-ink/60">{collectMessage}</p>
+        ) : null}
+      </form>
+
+      <div className="mt-8 grid gap-6 lg:grid-cols-3">
+        <OrderColumn
+          title="New · accept within 10 min"
+          accent="border-gold/40"
+          orders={grouped.paid}
+          empty="No paid orders waiting."
+          newOrderIds={newOrderIds}
+          busyOrderId={busyOrderId}
+          onAction={act}
+          timeField="paidAt"
+        />
+        <OrderColumn
+          title="Cooking"
+          accent="border-leaf/30"
+          orders={grouped.accepted}
+          empty="Nothing on the fire."
+          busyOrderId={busyOrderId}
+          onAction={act}
+          timeField="acceptedAt"
+        />
+        <OrderColumn
+          title="Ready for pickup"
+          accent="border-forest/30"
+          orders={grouped.ready}
+          empty="Nothing waiting at the counter."
+          busyOrderId={busyOrderId}
+          onAction={act}
+          timeField="readyAt"
+        />
+      </div>
+
+      <div className="mt-10 grid gap-6 lg:grid-cols-[1.3fr_1fr]">
+        <section>
+          <div className="flex items-end justify-between">
+            <h2 className="text-xl text-forest">Closed today</h2>
+            <p className="text-xs text-ink/45">{grouped.done.length} orders</p>
+          </div>
+          <div className="table-wrap mt-3 bg-white/60">
+            <table className="data-table">
+              <thead>
+                <tr>
+                  <th>Order</th>
+                  <th>Student</th>
+                  <th>Status</th>
+                  <th className="text-right">Total</th>
+                </tr>
+              </thead>
+              <tbody>
+                {grouped.done.length === 0 ? (
+                  <tr>
+                    <td colSpan={4} className="text-ink/45">
+                      No closed orders yet.
+                    </td>
+                  </tr>
+                ) : (
+                  grouped.done.slice(0, 12).map((order) => (
+                    <tr key={order.id ?? order.reference}>
+                      <td>
+                        <Link
+                          href={`/o/${order.reference}`}
+                          className="font-mono text-xs text-forest"
+                        >
+                          {order.reference}
+                        </Link>
+                        <p className="mt-1 text-[11px] text-ink/40">
+                          {formatTimeLagos(order.createdAt)}
+                        </p>
+                      </td>
+                      <td>{order.customer.name}</td>
+                      <td>
+                        <span className="pill border-ink/15 bg-ink/5 text-ink/55">
+                          {order.status.toLowerCase()}
+                        </span>
+                      </td>
+                      <td className="text-right font-mono text-xs">
+                        {formatNaira(order.totalKobo)}
+                      </td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <section>
+          <h2 className="text-xl text-forest">Payouts</h2>
+          <div className="table-wrap mt-3 bg-white/60">
+            <table className="data-table">
+              <thead>
+                <tr>
+                  <th>Batch</th>
+                  <th>Status</th>
+                  <th className="text-right">Amount</th>
+                </tr>
+              </thead>
+              <tbody>
+                {data.payouts.length === 0 ? (
+                  <tr>
+                    <td colSpan={3} className="text-ink/45">
+                      No settlements yet.
+                    </td>
+                  </tr>
+                ) : (
+                  data.payouts.map((payout) => (
+                    <tr key={payout.id}>
+                      <td>
+                        <p className="font-mono text-[11px] text-forest">
+                          {payout.reference}
+                        </p>
+                        <p className="mt-1 text-[11px] text-ink/40">
+                          {payout.orderCount} order
+                          {payout.orderCount === 1 ? "" : "s"} ·{" "}
+                          {formatDateTimeLagos(payout.createdAt)}
+                        </p>
+                      </td>
+                      <td>
+                        <span
+                          className={
+                            payout.status === "SUCCESSFUL"
+                              ? "pill border-leaf/30 bg-leaf/10 text-forest"
+                              : payout.status === "SIMULATED"
+                                ? "pill border-gold/40 bg-gold/10 text-[#7c5c1d]"
+                                : payout.status === "FAILED"
+                                  ? "pill border-clay/30 bg-clay/5 text-clay"
+                                  : "pill border-ink/15 bg-ink/5 text-ink/50"
+                          }
+                        >
+                          {payout.status.toLowerCase()}
+                        </span>
+                        {payout.failureReason ? (
+                          <p className="mt-1 max-w-[180px] text-[10px] leading-4 text-ink/40">
+                            {payout.failureReason}
+                          </p>
+                        ) : null}
+                      </td>
+                      <td className="text-right font-mono text-xs">
+                        {formatNaira(payout.amountKobo)}
+                      </td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      </div>
+    </div>
+  );
+}
+
+function OrderColumn({
+  title,
+  accent,
+  orders,
+  empty,
+  newOrderIds,
+  busyOrderId,
+  onAction,
+  timeField,
+}: {
+  title: string;
+  accent: string;
+  orders: OrderView[];
+  empty: string;
+  newOrderIds?: Set<string>;
+  busyOrderId: string | null;
+  onAction: (orderId: string, action: "accept" | "ready" | "reject") => void;
+  timeField: "paidAt" | "acceptedAt" | "readyAt";
+}) {
+  return (
+    <section className={`rounded-2xl border-t-4 ${accent} bg-white/50 p-4`}>
+      <div className="flex items-center justify-between">
+        <h2 className="text-sm font-semibold uppercase tracking-[0.1em] text-ink/60">
+          {title}
+        </h2>
+        <span className="rounded-full bg-ink/5 px-2 py-0.5 font-mono text-xs text-ink/50">
+          {orders.length}
+        </span>
+      </div>
+      <div className="mt-3 space-y-3">
+        {orders.length === 0 ? (
+          <p className="rounded-xl border border-dashed border-ink/15 p-4 text-xs text-ink/40">
+            {empty}
+          </p>
+        ) : (
+          orders.map((order) => {
+            const isNew = newOrderIds?.has(order.id);
+            const stamp = order[timeField];
+            return (
+              <article
+                key={order.id ?? order.reference}
+                className={`rounded-xl border bg-white p-4 ${
+                  isNew ? "border-gold shadow-card" : "border-ink/10"
+                }`}
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div>
+                    <p className="font-mono text-xs font-semibold text-forest">
+                      {order.reference}
+                    </p>
+                    <p className="mt-1 text-sm font-medium">{order.customer.name}</p>
+                  </div>
+                  <div className="text-right">
+                    {isNew ? (
+                      <span className="pill border-gold/40 bg-gold/15 text-[#7c5c1d]">
+                        New
+                      </span>
+                    ) : null}
+                    <p className="mt-1 text-[10px] text-ink/40">
+                      {stamp ? relativeFromNow(stamp) : ""}
+                    </p>
+                  </div>
+                </div>
+
+                <ul className="mt-3 space-y-1 border-y border-dashed border-ink/10 py-2 text-xs">
+                  {order.items.map((item) => (
+                    <li
+                      key={`${item.menuItemId}-${item.name}`}
+                      className="flex justify-between gap-3"
+                    >
+                      <span className="text-ink/70">
+                        {item.quantity}× {item.name}
+                      </span>
+                      <span className="font-mono text-[10px] text-ink/40">
+                        {formatNaira(item.priceKobo * item.quantity)}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+
+                <div className="mt-2 flex items-center justify-between text-[11px] text-ink/45">
+                  <span>Pickup {order.pickupSlot}</span>
+                  <span className="font-mono">{formatNaira(order.totalKobo)}</span>
+                </div>
+
+                <div className="mt-3 flex flex-wrap gap-2">
+                  {order.status === "PAID" ? (
+                    <>
+                      <button
+                        type="button"
+                        className="btn-primary btn-small"
+                        disabled={busyOrderId === order.id}
+                        onClick={() => order.id && onAction(order.id, "accept")}
+                      >
+                        Accept
+                      </button>
+                      <button
+                        type="button"
+                        className="btn-ghost btn-small"
+                        disabled={busyOrderId === order.id}
+                        onClick={() => order.id && onAction(order.id, "reject")}
+                      >
+                        Reject + refund
+                      </button>
+                    </>
+                  ) : null}
+                  {order.status === "ACCEPTED" ? (
+                    <button
+                      type="button"
+                      className="btn-primary btn-small"
+                      disabled={busyOrderId === order.id}
+                      onClick={() => order.id && onAction(order.id, "ready")}
+                    >
+                      Mark ready
+                    </button>
+                  ) : null}
+                  {order.status === "READY" ? (
+                    <p className="rounded-lg bg-forest/5 px-3 py-1.5 font-mono text-sm font-bold tracking-[0.2em] text-forest">
+                      {order.pickupCode}
+                    </p>
+                  ) : null}
+                </div>
+              </article>
+            );
+          })
+        )}
+      </div>
+    </section>
+  );
+}
