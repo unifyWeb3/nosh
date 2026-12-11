@@ -3,7 +3,7 @@ import { jsonError } from "@/lib/api";
 import { autoRejectOrderIfStale } from "@/lib/auto-reject";
 import { orderTimeline, serializeOrder } from "@/lib/order-view";
 import { getOrderByReference } from "@/lib/order-queries";
-import { syncPaymentFromNovac } from "@/lib/payments";
+import { syncPaymentForOrderPoll } from "@/lib/payments";
 
 export const dynamic = "force-dynamic";
 
@@ -25,11 +25,14 @@ export async function GET(
     }
 
     if (order.payment && !["REFUNDED", "REVERSED"].includes(order.payment.status)) {
-      // Verify-first polling. The service throttles POLL to once every 10 s;
-      // a return from checkout uses the REDIRECT source and is never throttled.
-      await syncPaymentFromNovac(reference, {
-        source: redirectSource ? "REDIRECT" : "POLL",
-        force: redirectSource,
+      // Verify-first polling, but never before checkout returns: the gated
+      // helper verifies only after a redirect return, a received webhook, or
+      // an earlier post-payment Verify (payment no longer INITIATED). The
+      // service throttles POLL to once every 10 s; a return from checkout
+      // uses the REDIRECT source and is never throttled.
+      await syncPaymentForOrderPoll(reference, {
+        paymentStatus: order.payment.status,
+        redirectSource,
       }).catch((error) => {
         console.error("[orders] verify failed", error);
       });

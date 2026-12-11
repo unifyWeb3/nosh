@@ -201,13 +201,17 @@ spellings are mapped defensively.
 
 ```bash
 npm run smoke
+# complete the printed checkout URL, then:
+npm run smoke -- --verify <reference>
 # or: npx tsx scripts/novac-smoke.ts
 ```
 
-The script loads `.env.local` / `.env`, initiates a ₦100 checkout, prints the
-HTTP status, key kind and the full redacted request/response, then verifies the
-reference and prints the mapped amount/currency. It exits non-zero on failure.
-With no keys it explains what is missing instead of pretending to pass.
+The script loads `.env.local` / `.env` and initiates a ₦100 checkout, printing
+the HTTP status, key kind and the full redacted response. It deliberately
+does **not** verify the fresh reference: a pre-payment Verify appears to
+poison Novac test-mode transactions. Verify only after payment, with
+`--verify`. It exits non-zero on failure. With no keys it explains what is
+missing instead of pretending to pass.
 
 > **Current status (2026-12-11):** the smoke run passes against Novac test
 > mode — initiate succeeds with the public key, Verify with the secret key.

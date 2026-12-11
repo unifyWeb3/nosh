@@ -2,11 +2,18 @@
  * Real Novac smoke check.
  *
  *   npm run smoke            (or npx tsx scripts/novac-smoke.ts)
+ *   npm run smoke -- --verify <reference>
  *
- * Reads .env.local / .env, initiates a ₦100 checkout, prints the HTTP status
- * and full (redacted) JSON, then verifies the reference. The client tries the
- * documented public key first for /initiate and retries with the secret key on
- * 401/403; the printed `keyKind` records which one worked.
+ * Default mode reads .env.local / .env and initiates a ₦100 checkout,
+ * printing the HTTP status and full (redacted) JSON. It deliberately does
+ * NOT verify the new reference: calling Verify before payment appears to
+ * poison Novac test-mode transactions (the successful verdict comes back
+ * with empty channel/card/transfer evidence and a later real payment never
+ * records evidence). Complete the checkout at the printed
+ * paymentRedirectUrl, then re-run with `--verify <reference>` to verify the
+ * paid transaction. The client tries the documented public key first for
+ * /initiate and retries with the secret key on 401/403; the printed
+ * `keyKind` records which one worked.
  */
 import fs from "node:fs";
 import path from "node:path";
@@ -61,6 +68,45 @@ async function main(): Promise<void> {
     return;
   }
 
+  // Verify-only mode: run this only after the checkout redirect has returned
+  // or the payment was completed, never against a freshly initiated checkout.
+  const verifyFlagIndex = process.argv.indexOf("--verify");
+  const verifyReference =
+    verifyFlagIndex >= 0 ? process.argv[verifyFlagIndex + 1] : undefined;
+  if (verifyFlagIndex >= 0 && !verifyReference) {
+    console.error("Usage: npm run smoke -- --verify <transaction-reference>");
+    process.exitCode = 1;
+    return;
+  }
+  if (verifyReference) {
+    console.log("GET /api/v1/checkout/" + verifyReference + "/verify");
+    const verify = await verifyTransaction(verifyReference);
+    console.log("HTTP status:", verify.httpStatus);
+    console.log("key used:", verify.keyKind);
+    console.log("mapped status:", verify.status, "raw:", verify.rawStatus);
+    console.log("has payment evidence:", verify.hasPaymentEvidence, "successful webhook received:", verify.successfulWebhookReceived);
+    console.log("reference:", verify.reference);
+    console.log(
+      "amount:",
+      verify.amountKobo,
+      "kobo =",
+      verify.amountKobo === null ? null : verify.amountKobo / 100,
+      "naira"
+    );
+    console.log("currency:", verify.currency);
+    console.log("channel:", verify.channel, "card last4:", verify.cardLast4Digits, "transfer account:", verify.transferAccountNumber);
+    console.log("full response:", JSON.stringify(redactSensitive(verify.raw), null, 2));
+    console.log();
+    if (!verify.ok) {
+      console.error("SMOKE FAILED: verify.ok =", verify.ok);
+      console.error("verify error:", verify.error);
+      process.exitCode = 1;
+      return;
+    }
+    console.log("SMOKE PASSED");
+    return;
+  }
+
   const reference = `NOSH-SMOKE-${Date.now().toString(36).toUpperCase()}${Math.random()
     .toString(36)
     .slice(2, 6)
@@ -90,32 +136,19 @@ async function main(): Promise<void> {
   );
   console.log();
 
-  console.log("GET /api/v1/checkout/" + reference + "/verify");
-  const verify = await verifyTransaction(reference);
-  console.log("HTTP status:", verify.httpStatus);
-  console.log("key used:", verify.keyKind);
-  console.log("mapped status:", verify.status, "raw:", verify.rawStatus);
-  console.log("reference:", verify.reference);
-  console.log(
-    "amount:",
-    verify.amountKobo,
-    "kobo =",
-    verify.amountKobo === null ? null : verify.amountKobo / 100,
-    "naira"
-  );
-  console.log("currency:", verify.currency);
-  console.log("full response:", JSON.stringify(redactSensitive(verify.raw), null, 2));
-  console.log();
-
-  if (!initiate.ok || !verify.ok) {
-    console.error("SMOKE FAILED: initiate.ok =", initiate.ok, "verify.ok =", verify.ok);
+  if (!initiate.ok || !initiate.paymentRedirectUrl) {
+    console.error("SMOKE FAILED: initiate.ok =", initiate.ok);
     console.error("initiate error:", initiate.error);
-    console.error("verify error:", verify.error);
     process.exitCode = 1;
     return;
   }
 
-  console.log("SMOKE PASSED");
+  console.log("SMOKE PASSED (initiate only)");
+  console.log(
+    "Not verifying yet — a pre-payment Verify poisons test-mode transactions."
+  );
+  console.log("Complete the checkout at paymentRedirectUrl, then run:");
+  console.log(`  npm run smoke -- --verify ${reference}`);
   console.log(
     `If key used for initiate was "secret", update NOVAC_KEY_OVERRIDES or NOVAC_KEY_POLICY.`
   );

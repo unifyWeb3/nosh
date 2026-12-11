@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { getDb } from "@/lib/db";
-import { syncPaymentFromNovac } from "@/lib/payments";
+import { syncPaymentForOrderPoll, syncPaymentFromNovac } from "@/lib/payments";
 import { processWebhookEvent, storeWebhookEvent } from "@/lib/webhooks";
 import { acceptOrder, collectOrderByCode, markOrderReady } from "@/lib/order-actions";
 import {
@@ -237,6 +237,146 @@ describe("verify-first payment flow", () => {
       where: { id: payment.id },
     });
     expect(freshPayment.status).toBe("SUCCESSFUL");
+    expect(freshOrder.status).toBe("PAID");
+  });
+});
+
+describe("order poll verify gating", () => {
+  it("never calls Verify for an INITIATED payment with no redirect return and no webhook", async () => {
+    const vendor = await createTestVendor();
+    const { order, payment } = await createTestOrder({ vendorId: vendor.id });
+
+    let verifyCalls = 0;
+    const gateway = fakeGateway({
+      verifyTransaction: async () => {
+        verifyCalls += 1;
+        return makeVerify({
+          reference: payment.reference,
+          amountKobo: 250_000,
+          currency: "NGN",
+        });
+      },
+    });
+
+    const result = await syncPaymentForOrderPoll(payment.reference, {
+      paymentStatus: payment.status,
+      gateway,
+    });
+
+    expect(verifyCalls).toBe(0);
+    expect(result.skipped).toBe(true);
+    expect(result.verify).toBeNull();
+    expect(result.reason).toContain("Not verifying before checkout returns");
+
+    const freshPayment = await getDb().payment.findUniqueOrThrow({
+      where: { id: payment.id },
+    });
+    const freshOrder = await getDb().order.findUniqueOrThrow({
+      where: { id: order.id },
+    });
+    expect(freshPayment.status).toBe("INITIATED");
+    expect(freshPayment.lastVerifyAt).toBeNull();
+    expect(freshOrder.status).toBe("AWAITING_PAYMENT");
+  });
+
+  it("verifies on poll after the checkout redirect returns", async () => {
+    const vendor = await createTestVendor();
+    const { payment, order } = await createTestOrder({ vendorId: vendor.id });
+
+    let verifyCalls = 0;
+    const gateway = fakeGateway({
+      verifyTransaction: async () => {
+        verifyCalls += 1;
+        return makeVerify({
+          reference: payment.reference,
+          amountKobo: 250_000,
+          currency: "NGN",
+        });
+      },
+    });
+
+    const result = await syncPaymentForOrderPoll(payment.reference, {
+      paymentStatus: payment.status,
+      redirectSource: true,
+      gateway,
+    });
+
+    expect(verifyCalls).toBe(1);
+    expect(result.status).toBe("SUCCESSFUL");
+    const freshOrder = await getDb().order.findUniqueOrThrow({
+      where: { id: order.id },
+    });
+    expect(freshOrder.status).toBe("PAID");
+  });
+
+  it("keeps polling with Verify once the payment is PENDING (post-payment state)", async () => {
+    const vendor = await createTestVendor();
+    const { payment } = await createTestOrder({
+      vendorId: vendor.id,
+      paymentStatus: "PENDING",
+    });
+
+    let verifyCalls = 0;
+    const gateway = fakeGateway({
+      verifyTransaction: async () => {
+        verifyCalls += 1;
+        return makeVerify({
+          reference: payment.reference,
+          amountKobo: 250_000,
+          currency: "NGN",
+        });
+      },
+    });
+
+    const result = await syncPaymentForOrderPoll(payment.reference, {
+      paymentStatus: "PENDING",
+      gateway,
+    });
+
+    expect(verifyCalls).toBe(1);
+    expect(result.status).toBe("SUCCESSFUL");
+  });
+
+  it("verifies on poll once a successful webhook was received for an INITIATED payment", async () => {
+    const vendor = await createTestVendor();
+    const { order, payment } = await createTestOrder({ vendorId: vendor.id });
+
+    await storeWebhookEvent({
+      body: {
+        notify: "transaction",
+        notifyType: "successful",
+        data: { transactionReference: payment.reference, status: "successful" },
+      },
+      sourceIp: "18.233.137.110",
+      ipAllowed: true,
+    });
+
+    let verifyCalls = 0;
+    const gateway = fakeGateway({
+      verifyTransaction: async () => {
+        verifyCalls += 1;
+        return makeVerify({
+          reference: payment.reference,
+          amountKobo: 250_000,
+          currency: "NGN",
+          channel: null,
+          cardLast4Digits: null,
+          transferAccountNumber: null,
+          hasPaymentEvidence: false,
+        });
+      },
+    });
+
+    const result = await syncPaymentForOrderPoll(payment.reference, {
+      paymentStatus: "INITIATED",
+      gateway,
+    });
+
+    expect(verifyCalls).toBe(1);
+    expect(result.status).toBe("SUCCESSFUL");
+    const freshOrder = await getDb().order.findUniqueOrThrow({
+      where: { id: order.id },
+    });
     expect(freshOrder.status).toBe("PAID");
   });
 });

@@ -411,3 +411,82 @@ export async function syncPaymentFromNovac(
 export function normalizeNovacStatus(raw: string | null | undefined): PaymentStatus | null {
   return mapNovacPaymentStatus(raw);
 }
+
+/**
+ * Gate for student order-page polling.
+ *
+ * Verify must never be called before the checkout redirect has returned or a
+ * webhook has arrived: in Novac test mode a pre-payment Verify on an
+ * initiated checkout returns an empty-evidence "successful" and appears to
+ * poison the transaction so a later real payment never records evidence.
+ *
+ * A poll may verify only when one of these holds:
+ *  - the browser just returned from checkout (`source=redirect`), or
+ *  - the payment already left INITIATED (PENDING/SUCCESSFUL/FAILED/…), which
+ *    can only happen after an earlier post-redirect/post-webhook Verify, or
+ *  - a successful webhook for this reference has been received.
+ *
+ * Otherwise the poll returns the stored state without calling Novac.
+ */
+export async function syncPaymentForOrderPoll(
+  reference: string,
+  options: {
+    paymentStatus: PaymentStatus | null;
+    redirectSource?: boolean;
+    gateway?: NovacGateway;
+    now?: Date;
+  }
+): Promise<PaymentSyncResult> {
+  const { paymentStatus, redirectSource = false } = options;
+
+  if (!paymentStatus) {
+    return {
+      paymentId: null,
+      status: null,
+      orderStatus: null,
+      changed: false,
+      skipped: true,
+      reason: "Payment not found.",
+      verify: null,
+    };
+  }
+  if (paymentStatus === "REFUNDED" || paymentStatus === "REVERSED") {
+    return {
+      paymentId: null,
+      status: paymentStatus,
+      orderStatus: null,
+      changed: false,
+      skipped: true,
+      reason: "Payment is already final.",
+      verify: null,
+    };
+  }
+
+  const successfulWebhookReceived =
+    paymentStatus === "INITIATED" && !redirectSource
+      ? await hasSuccessfulWebhookReceived(reference)
+      : false;
+
+  const shouldVerify =
+    redirectSource || paymentStatus !== "INITIATED" || successfulWebhookReceived;
+
+  if (!shouldVerify) {
+    return {
+      paymentId: null,
+      status: paymentStatus,
+      orderStatus: null,
+      changed: false,
+      skipped: true,
+      reason:
+        "Not verifying before checkout returns: payment is still INITIATED and no successful webhook has been received.",
+      verify: null,
+    };
+  }
+
+  return syncPaymentFromNovac(reference, {
+    source: redirectSource ? "REDIRECT" : "POLL",
+    gateway: options.gateway,
+    force: redirectSource,
+    now: options.now,
+  });
+}
