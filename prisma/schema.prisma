@@ -1,0 +1,240 @@
+// Nosh data model. All money is stored as integer kobo.
+// Novac takes and returns naira; conversion happens only at the API boundary.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum PaymentMethod {
+  CHECKOUT
+  VIRTUAL_ACCOUNT
+}
+
+enum PaymentStatus {
+  INITIATED
+  PENDING
+  SUCCESSFUL
+  FAILED
+  ABANDONED
+  REVERSED
+  REFUNDED
+}
+
+enum EventSource {
+  INIT
+  REDIRECT
+  WEBHOOK
+  VERIFY
+  POLL
+  ADMIN
+  VENDOR
+}
+
+enum OrderStatus {
+  AWAITING_PAYMENT
+  PAID
+  ACCEPTED
+  READY
+  COLLECTED
+  REJECTED
+  REFUNDED
+  PAYMENT_FAILED
+  ABANDONED
+}
+
+enum PayoutStatus {
+  PENDING
+  SUCCESSFUL
+  FAILED
+  SIMULATED
+}
+
+enum RefundStatus {
+  PENDING
+  SUCCESSFUL
+  FAILED
+  SIMULATED
+}
+
+model Vendor {
+  id                 String     @id @default(cuid())
+  slug               String     @unique
+  name               String
+  location           String
+  isOpen             Boolean    @default(true)
+  prepMinutes        Int        @default(15)
+  payoutBankCode     String?
+  payoutAccountNumber String?
+  payoutAccountName  String?
+  pinHash            String
+  splitReferenceCode String?
+  createdAt          DateTime   @default(now())
+  updatedAt          DateTime   @updatedAt
+
+  menuItems MenuItem[]
+  orders    Order[]
+  payouts   Payout[]
+
+  @@index([isOpen])
+}
+
+model MenuItem {
+  id          String   @id @default(cuid())
+  vendorId    String
+  vendor      Vendor   @relation(fields: [vendorId], references: [id], onDelete: Cascade)
+  name        String
+  description String?
+  priceKobo   Int
+  available   Boolean  @default(true)
+  imageUrl    String?
+  sortOrder   Int      @default(0)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([vendorId, available])
+}
+
+model Order {
+  id               String      @id @default(cuid())
+  vendorId         String
+  vendor           Vendor      @relation(fields: [vendorId], references: [id], onDelete: Cascade)
+  reference        String      @unique
+  customerName     String
+  customerPhone    String
+  customerEmail    String
+  itemsJson        Json
+  subtotalKobo     Int
+  platformFeeKobo  Int
+  totalKobo        Int
+  pickupCode       String
+  pickupSlot       String
+  status           OrderStatus @default(AWAITING_PAYMENT)
+  rejectionReason  String?
+  splitSettled     Boolean     @default(false)
+  payoutId         String?
+  payout           Payout?     @relation(fields: [payoutId], references: [id], onDelete: SetNull)
+  paidAt           DateTime?
+  acceptedAt       DateTime?
+  readyAt          DateTime?
+  collectedAt      DateTime?
+  rejectedAt       DateTime?
+  refundedAt       DateTime?
+  createdAt        DateTime    @default(now())
+  updatedAt        DateTime    @updatedAt
+
+  payment Payment?
+
+  @@unique([vendorId, pickupCode])
+  @@index([vendorId, status, createdAt])
+  @@index([status, paidAt])
+  @@index([payoutId])
+}
+
+model Payment {
+  id              String        @id @default(cuid())
+  orderId         String        @unique
+  order           Order         @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  reference       String        @unique
+  fullName        String
+  email           String
+  amountKobo      Int
+  currency        String        @default("NGN")
+  channel         String?
+  method          PaymentMethod @default(CHECKOUT)
+  status          PaymentStatus @default(INITIATED)
+  novacFee        Int           @default(0)
+  verifiedAt      DateTime?
+  lastVerifyAt    DateTime?
+  lastVerifyError String?
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+
+  events  PaymentEvent[]
+  refunds Refund[]
+
+  @@index([status])
+}
+
+model PaymentEvent {
+  id         String        @id @default(cuid())
+  paymentId  String
+  payment    Payment       @relation(fields: [paymentId], references: [id], onDelete: Cascade)
+  fromStatus PaymentStatus?
+  toStatus   PaymentStatus
+  source     EventSource
+  raw        Json?
+  createdAt  DateTime      @default(now())
+
+  @@index([paymentId, createdAt])
+}
+
+model Payout {
+  id             String       @id @default(cuid())
+  vendorId       String
+  vendor         Vendor       @relation(fields: [vendorId], references: [id], onDelete: Cascade)
+  reference      String       @unique
+  bankCode       String
+  accountNumber  String
+  accountName    String
+  amountKobo     Int
+  narration      String
+  purpose        String
+  status         PayoutStatus @default(PENDING)
+  orderIds       String[]     @default([])
+  failureReason  String?
+  createdAt      DateTime     @default(now())
+  completedAt    DateTime?
+
+  orders Order[]
+
+  @@index([vendorId, createdAt])
+  @@index([status])
+}
+
+model Refund {
+  id            String       @id @default(cuid())
+  paymentId     String
+  payment       Payment      @relation(fields: [paymentId], references: [id], onDelete: Cascade)
+  reference     String       @unique
+  amountKobo    Int
+  status        RefundStatus @default(PENDING)
+  failureReason String?
+  createdAt     DateTime     @default(now())
+  updatedAt     DateTime     @updatedAt
+
+  @@index([paymentId, createdAt])
+}
+
+model WebhookEvent {
+  id          String    @id @default(cuid())
+  receivedAt  DateTime  @default(now())
+  sourceIp    String?
+  ipAllowed   Boolean   @default(false)
+  body        Json
+  processedAt DateTime?
+  result      String?
+
+  @@index([receivedAt])
+}
+
+model NovacLog {
+  id           String   @id @default(cuid())
+  endpoint     String
+  requestJson  Json?
+  responseJson Json?
+  httpStatus   Int?
+  createdAt    DateTime @default(now())
+
+  @@index([createdAt])
+}
+
+model Setting {
+  key       String   @id
+  value     String
+  updatedAt DateTime @updatedAt
+}
