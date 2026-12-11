@@ -60,6 +60,8 @@ document or exercised in the test suite; everything else is a stated assumption.
 | 35 | Test suite uses an embedded PostgreSQL on port `55439`, not the developer's database. | Tests truncate tables; they must never touch real data. |
 | 36 | Novac is mocked **only in tests**; the app and smoke script always call the real client. | Required test isolation without shipping a mock payment mode. |
 | 37 | A Verify verdict of `successful` counts as paid **only with payment evidence**: non-empty `channel`, or `card.last4Digits`, or `transferDetail.accountNumber` in the Verify response, or a received successful webhook for that reference. Otherwise the payment stays `PENDING` and polling continues. | **Verified live 2026-12-11**: Novac test mode returns `status:"successful"` (HTTP 200, `gatewayResponseCode:"00"`) for initiated-but-unpaid checkouts with all evidence fields empty. Status-mapping tests in `tests/novac-money.test.ts` pin this exact response; `tests/order-flow.test.ts` proves such an order never reaches `PAID` and pays once evidence (or a successful webhook) arrives. |
+| 38 | **Never call Verify before the checkout redirect returns or a webhook arrives.** Student polling (`syncPaymentForOrderPoll`) verifies only after a redirect return, after a received successful webhook, or once the payment already left `INITIATED` via an earlier post-payment Verify. The smoke script initiates only by default; Verify runs solely via explicit `--verify <ref>` after payment. | A pre-payment Verify in test mode poisons the transaction (fee step 400 `Transaction record does not exist`, `card-payment` 400, evidence never populates — see the 2026-12-12 clean retest below). Commits `e35496b` (poll gate + smoke) and `930e697` (redirect-return detection). |
+| 39 | Hosted checkout is the only/default payment flow. No `FEATURE_CUSTOM_CHECKOUT` card form was added. | The clean retest (no pre-payment Verify) completed end-to-end on the hosted page: fee step HTTP 200, `card-payment` HTTP 200, redirect return, app Verify → `PAID`. The earlier fee-step 400s all involved transactions that had been verified before payment. If live mode ever shows fee failures on untouched transactions, revisit a `card-payment` fallback then. |
 
 ## Live Novac test-mode responses (2026-12-11)
 
@@ -72,13 +74,16 @@ CVV `123`, empty `cardHolderName` as the hosted form sends).
 
 Two quirks matter:
 
-1. **The hosted checkout page cannot complete a payment right now.** Its
-   `POST /api/v1/transaction-fee` step returns HTTP 400
-   `{"status":false,"message":"Transaction record does not exist"}` for a
-   valid initiated transaction, and the page then shows "Payment Failed"
-   even though its `card-payment` call answers `Transaction successful`.
-   Direct `card-payment` calls (same payload the page sends) succeed and
-   populate Verify evidence.
+1. ~~**The hosted checkout page cannot complete a payment right now.**~~
+   Superseded 2026-12-12 by the clean retest below: on a brand-new app order
+   that was never verified or polled before payment, the fee step returned
+   HTTP 200, `card-payment` HTTP 200, and the order reached `PAID` on
+   redirect return. The HTTP 400 `Transaction record does not exist` fee
+   responses seen on 2026-12-11 all involved transactions that had been
+   Verified before payment (quirk 2) — including the smoke reference whose
+   hosted-page attempts all failed at the fee step. Direct `card-payment`
+   calls (same payload the page sends) also succeed on untouched
+   transactions and populate Verify evidence.
 2. **Calling Verify before paying appears to poison a test-mode
    transaction.** Pay-first-then-verify (`NOSH-ABTEST-…-A`): `card-payment`
    HTTP 200, Verify afterwards shows `channel:"card"`. Verify-first-then-pay
@@ -205,6 +210,59 @@ evidence; Nosh maps this to `SUCCESSFUL` (amount/reference/currency matched).
 }
 ```
 
+## Clean hosted-checkout retest and Verify-call audit (2026-12-12)
+
+Retest conditions: brand-new order created through the app UI (Mama Put
+Kitchen, Jollof rice & chicken, ₦2,350.00 total), browser taken straight to
+the hosted `paymentRedirectUrl`, paid with the documented success test card
+`5555555555554444`. No Verify call and no order poll happened between order
+creation and payment.
+
+### Audit of every Verify-calling path
+
+| Path | Verdict |
+| --- | --- |
+| `POST /api/orders` (pay endpoint) | Initiate only; returns `paymentRedirectUrl`. Never verifies. OK. |
+| `GET /api/orders/[reference]` (student poll) | **Fixed** (`e35496b`): previously verified on every poll, including pre-payment direct opens. Now gated by `syncPaymentForOrderPoll` — verify only after redirect return, a received successful webhook, or once payment left `INITIATED`. Tests prove zero Verify calls pre-payment. |
+| `/api/payments/[reference]` | **Does not exist** in this app (searched all routes and client fetches). The student payment poll is the route above. No code path calls Verify from a payments endpoint. |
+| `app/o/[reference]/page.tsx` (order page) | Verifies only on checkout redirect return. **Detection fixed** (`930e697`): Novac appends `?reference=…&status=…` to the redirectUrl, which mangled our `?source=redirect` into `?source=redirect?reference=…` and broke the strict equality check. Redirect URL now carries no query; return is recognised via `isCheckoutRedirectReturn` in both forms. |
+| `POST /api/webhooks/novac` | Stores the event, then verifies — i.e. only after a webhook arrives. OK. |
+| `scripts/novac-smoke.ts` | **Fixed** (`e35496b`): previously verified immediately after initiate (the original poisoning path). Default is now initiate-only; Verify runs only via explicit `npm run smoke -- --verify <ref>` after payment. |
+| Vendor/admin dashboards | No Verify calls (auto-reject/refund/payout flows only). OK. |
+
+### Run 1 — `NOSH-MAMAPUT-4E7D7067` (found the redirect bug)
+
+- 23:08:55Z order created via UI → hosted checkout, no app Verify/poll before payment.
+- Fee step HTTP 200 (`transactionFee` 35.25 on ₦2,350); `card-payment` HTTP 200
+  `Proceed with user 3DS2 authentication` / `Transaction Completed` (23:09:17Z).
+- Hosted page redirected back to `/o/…?source=redirect?reference=…` — the
+  mangled double-`?` URL. The strict `source === "redirect"` check missed it
+  and the gated poll (correctly, pre-signal) did not verify: order sat at
+  `INITIATED`. A deliberate post-payment `GET ?source=redirect` then verified
+  it to `SUCCESSFUL`/`PAID` (channel `card`), proving the payment itself was fine.
+- Fix: commit `930e697`.
+
+### Run 2 — `NOSH-MAMAPUT-FC1E45D4` (clean pass)
+
+- 23:11:41Z order `INITIATED` (payment event) via UI; browser straight to hosted checkout.
+- 23:11:52Z fee step HTTP 200; 23:11:53Z `card-payment` HTTP 200
+  (`Transaction Completed`); hosted page verified and redirected back to
+  `/o/NOSH-MAMAPUT-FC1E45D4?reference=…&status=verification_pending`.
+- App verified on redirect return (`REDIRECT` payment event 23:12:06Z):
+  payment `SUCCESSFUL`, channel `card`, Novac fee ₦35.25; order `PAID` with
+  pickup code released.
+- Proof of no pre-payment Verify: `NovacLog` contains exactly one Verify row
+  for this reference, timestamped 23:12:05Z — after the 23:11:53Z payment.
+  Between initiation (23:11:41Z) and payment there is no Verify call at all.
+
+### Conclusion on the fee step / fallback
+
+The clean retest **passes the hosted fee step** (HTTP 200 on both runs). Every
+fee-step HTTP 400 `Transaction record does not exist` observed on 2026-12-11
+involved a transaction that had been Verified before payment. Hosted checkout
+therefore stays the default and only flow; the conditional
+`FEATURE_CUSTOM_CHECKOUT` fallback form was **not** added (decision 39).
+
 ### Verification status
 
 | Claim | Evidence |
@@ -218,19 +276,21 @@ evidence; Nosh maps this to `SUCCESSFUL` (amount/reference/currency matched).
 | Refund, `SIMULATED` fallback, 10-minute auto-reject | `tests/refund-payout.test.ts` |
 | Payout subtotal-only, idempotent, excludes split-settled | `tests/refund-payout.test.ts` |
 | Real Novac initiate/verify response shape | **Verified 2026-12-11** in test mode — see "Live Novac test-mode responses" above |
+| Hosted checkout end-to-end (initiate → hosted pay → redirect → app Verify → PAID), no pre-payment Verify | **Verified 2026-12-12** clean retest `NOSH-MAMAPUT-FC1E45D4` — see above; first app Verify logged after payment |
+| No Verify before checkout redirect returns / webhook arrives (poll route, smoke script) | `tests/order-flow.test.ts` poll-gating tests; commits `e35496b`, `930e697` |
 | Real Novac key policy | **Verified 2026-12-11**: initiate = public key (HTTP 200 first try), verify = secret key (HTTP 200), `card-payment` = public key |
 | Real webhook source IP | **Unverified** — documentation value only |
 | Real virtual-account response fields | **Unverified** — undocumented; capability not exposed |
 
 ## Known gaps and risks
 
-1. **Live mode is still unproven, and the hosted checkout page is broken in
-   test mode.** Initiate, Verify and direct `card-payment` are verified live
-   in test mode (see above), including the empty-evidence `successful`
-   quirk. Remaining live risks: the hosted page's `transaction-fee` 400 would
-   block real students if it also occurs in live mode; a pre-payment Verify
-   appears to poison test-mode transactions; and no real webhook has been
-   received yet, so the webhook payload shape and source IP are still
+1. **Live mode is still unproven.** Initiate, Verify, direct `card-payment`,
+   and the full hosted checkout (fee step included) are verified live in test
+   mode on transactions never verified before payment (see above). Remaining
+   live risks: whether the fee-step 400 / pre-payment-Verify poisoning quirks
+   exist in live mode at all (and whether any other caller could trigger a
+   pre-payment Verify — now gated); and no real webhook has been received
+   yet, so the webhook payload shape and source IP are still
    documentation-based.
 2. **No production database in this workspace.** `DATABASE_URL` is still the
    placeholder. `prisma db push`, `seed`, the build and the live flow need a real
