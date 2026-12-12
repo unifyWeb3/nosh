@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { formatNaira } from "@/lib/money";
+import { rememberOrder } from "@/lib/my-orders";
 import { formatDateTimeLagos, formatTimeLagos } from "@/lib/time";
 
 export interface OrderView {
@@ -130,6 +131,20 @@ export function OrderTracker({
 }) {
   const [order, setOrder] = useState(initialOrder);
   const [timeline, setTimeline] = useState(initialTimeline);
+
+  useEffect(() => {
+    rememberOrder({
+      reference: initialOrder.reference,
+      vendorName: initialOrder.vendor.name,
+      totalKobo: initialOrder.totalKobo,
+      at: initialOrder.createdAt,
+    });
+  }, [
+    initialOrder.reference,
+    initialOrder.vendor.name,
+    initialOrder.totalKobo,
+    initialOrder.createdAt,
+  ]);
   const [lastChecked, setLastChecked] = useState<Date>(new Date());
   const [refreshing, setRefreshing] = useState(false);
   const inFlight = useRef(false);

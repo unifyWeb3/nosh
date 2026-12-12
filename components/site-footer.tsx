@@ -22,8 +22,8 @@ export function SiteFooter() {
               </Link>
             </li>
             <li>
-              <Link href="/o/NOSH-DEMO" className="no-underline hover:text-paper">
-                Track an order
+              <Link href="/#my-orders" className="no-underline hover:text-paper">
+                My orders
               </Link>
             </li>
             <li>
@@ -39,11 +39,6 @@ export function SiteFooter() {
             <li>
               <Link href="/vendor" className="no-underline hover:text-paper">
                 Vendor console
-              </Link>
-            </li>
-            <li>
-              <Link href="/admin" className="no-underline hover:text-paper">
-                Admin console
               </Link>
             </li>
             <li>

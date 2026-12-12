@@ -3,6 +3,7 @@
 import { useMemo, useState } from "react";
 import Link from "next/link";
 import { formatNaira } from "@/lib/money";
+import { rememberOrder } from "@/lib/my-orders";
 
 export interface BuilderItem {
   id: string;
@@ -115,6 +116,14 @@ export function OrderBuilder({ vendor, items, platformFeeKobo }: OrderBuilderPro
         return;
       }
 
+      if (data.orderReference) {
+        rememberOrder({
+          reference: data.orderReference,
+          vendorName: vendor.name,
+          totalKobo,
+          at: new Date().toISOString(),
+        });
+      }
       window.location.assign(data.paymentRedirectUrl);
     } catch (submitError) {
       setError(

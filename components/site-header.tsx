@@ -43,11 +43,8 @@ export function SiteHeader() {
           <Link href="/#kitchens" className="no-underline hover:text-forest">
             Kitchens
           </Link>
-          <Link href="/vendor" className="no-underline hover:text-forest">
-            Vendor console
-          </Link>
-          <Link href="/admin" className="no-underline hover:text-forest">
-            Admin
+          <Link href="/#my-orders" className="no-underline hover:text-forest">
+            My orders
           </Link>
           <Link href="/demo" className="no-underline hover:text-forest">
             Demo

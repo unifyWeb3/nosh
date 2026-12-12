@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { MyOrders } from "@/components/my-orders";
 import { getDb } from "@/lib/db";
 import { formatNaira } from "@/lib/money";
 import { formatTimeLagos } from "@/lib/time";
@@ -146,6 +147,8 @@ export default async function HomePage() {
           </p>
         </div>
       </section>
+
+      <MyOrders />
 
       <section id="kitchens" className="shell scroll-mt-20">
         <div className="flex flex-wrap items-end justify-between gap-4 border-t border-ink/10 pt-10">
