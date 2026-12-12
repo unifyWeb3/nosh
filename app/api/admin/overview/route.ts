@@ -6,6 +6,7 @@ import { formatNaira } from "@/lib/money";
 import { orderInclude } from "@/lib/order-queries";
 import { serializeOrder } from "@/lib/order-view";
 import { getPlatformFeeKobo } from "@/lib/settings";
+import { syncPendingRefunds } from "@/lib/refunds";
 import { requireAdminApi } from "@/lib/session";
 import { startOfDayLagos } from "@/lib/time";
 import { extractWebhookReference } from "@/lib/webhooks";
@@ -20,6 +21,12 @@ export async function GET() {
     // 10-minute accept rule.
     await autoRejectStaleOrders({ limit: 20 }).catch((error) => {
       console.error("[admin] auto-reject failed", error);
+    });
+
+    // Lazily reconcile refunds Novac accepted asynchronously (PENDING at
+    // submission, settled later) so the ledger reaches REFUNDED.
+    await syncPendingRefunds({ limit: 10 }).catch((error) => {
+      console.error("[admin] pending-refund sync failed", error);
     });
 
     const db = getDb();

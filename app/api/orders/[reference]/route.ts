@@ -4,6 +4,7 @@ import { autoRejectOrderIfStale } from "@/lib/auto-reject";
 import { orderTimeline, serializeOrder } from "@/lib/order-view";
 import { getOrderByReference } from "@/lib/order-queries";
 import { isCheckoutRedirectReturn, syncPaymentForOrderPoll } from "@/lib/payments";
+import { syncPendingRefunds } from "@/lib/refunds";
 
 export const dynamic = "force-dynamic";
 
@@ -55,6 +56,15 @@ export async function GET(
       if (rejected) {
         order = await getOrderByReference(reference);
       }
+    }
+
+    if (
+      order?.payment?.refunds?.some((refund) => refund.status === "PENDING")
+    ) {
+      await syncPendingRefunds({ paymentId: order.payment.id }).catch((error) => {
+        console.error("[orders] pending-refund sync failed", error);
+      });
+      order = (await getOrderByReference(reference)) ?? order;
     }
 
     if (!order) {

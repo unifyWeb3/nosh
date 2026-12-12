@@ -25,6 +25,101 @@ const REFUNDABLE_ORDER_STATUSES: OrderStatus[] = [
 ];
 
 /**
+ * Reconcile one PENDING refund against Novac. Novac accepts refunds
+ * asynchronously (`status:"pending"`), and its status endpoint — queried by
+ * the *payment* reference — later reports `successful`/`failed`. Without
+ * this, a settled refund stays PENDING in Nosh forever and the order never
+ * reaches REFUNDED (observed live 2026-12-12: Novac `successful`, Nosh
+ * still `PENDING`).
+ */
+async function reconcilePendingRefundRow(
+  refund: { id: string },
+  payment: { id: string; reference: string; status: PaymentStatus },
+  gateway: NovacGateway,
+  now: Date
+): Promise<RefundStatus | null> {
+  if (typeof gateway.getRefundStatus !== "function") return null;
+  let result;
+  try {
+    result = await gateway.getRefundStatus(payment.reference);
+  } catch {
+    return null;
+  }
+  if (!result.ok) return null;
+
+  const db = getDb();
+  if (result.status === "SUCCESSFUL") {
+    await db.refund.update({
+      where: { id: refund.id },
+      data: { status: "SUCCESSFUL", failureReason: null },
+    });
+    if (payment.status !== "REFUNDED") {
+      await applyPaymentStatus(payment.id, "REFUNDED", "ADMIN", {
+        raw: {
+          refundReference: result.refundReference,
+          provider: result.raw,
+          reconciled: true,
+        },
+        now,
+      });
+    }
+    return "SUCCESSFUL";
+  }
+  if (result.status === "FAILED") {
+    await db.refund.update({
+      where: { id: refund.id },
+      data: {
+        status: "FAILED",
+        failureReason:
+          result.error ?? "Novac reports this refund as failed.",
+      },
+    });
+    return "FAILED";
+  }
+  return "PENDING";
+}
+
+/**
+ * Lazily reconcile PENDING refunds (admin overview, order page/API, refund
+ * retries). There is no always-on worker on the free deployment, so this
+ * runs on page loads like the 10-minute auto-reject rule.
+ */
+export async function syncPendingRefunds(
+  options: {
+    gateway?: NovacGateway;
+    now?: Date;
+    limit?: number;
+    paymentId?: string;
+  } = {}
+): Promise<Array<{ refundId: string; status: RefundStatus }>> {
+  const gateway = options.gateway ?? novacGateway;
+  const now = options.now ?? new Date();
+  const rows = await getDb().refund.findMany({
+    where: {
+      status: "PENDING",
+      ...(options.paymentId ? { paymentId: options.paymentId } : {}),
+    },
+    orderBy: { createdAt: "asc" },
+    take: options.limit ?? 10,
+    include: {
+      payment: { select: { id: true, reference: true, status: true } },
+    },
+  });
+
+  const results: Array<{ refundId: string; status: RefundStatus }> = [];
+  for (const row of rows) {
+    const status = await reconcilePendingRefundRow(
+      row,
+      row.payment,
+      gateway,
+      now
+    ).catch(() => null);
+    if (status) results.push({ refundId: row.id, status });
+  }
+  return results;
+}
+
+/**
  * Reject + full refund. The Novac refund is always for the full amount the
  * student paid. In test mode a refused refund is recorded as SIMULATED and
  * labelled, never silently presented as a real refund.
@@ -57,17 +152,43 @@ export async function refundOrder(
     ["PENDING", "SUCCESSFUL", "SIMULATED"].includes(refund.status)
   );
   if (existing) {
+    if (existing.status === "PENDING") {
+      // A previous attempt is still pending at Novac; reconcile before
+      // answering so a settled refund reaches REFUNDED here instead of
+      // being reported pending forever.
+      await reconcilePendingRefundRow(existing, order.payment, gateway, now).catch(
+        () => null
+      );
+      const [freshOrder, freshRefund] = await Promise.all([
+        db.order.findUniqueOrThrow({ where: { id: order.id } }),
+        db.refund.findUniqueOrThrow({ where: { id: existing.id } }),
+      ]);
+      const freshPayment = await db.payment.findUniqueOrThrow({
+        where: { id: order.payment.id },
+      });
+      return {
+        ok: freshRefund.status === "SUCCESSFUL" || freshRefund.status === "SIMULATED",
+        refundId: freshRefund.id,
+        refundStatus: freshRefund.status,
+        orderStatus: freshOrder.status,
+        paymentStatus: freshPayment.status,
+        simulated: freshRefund.status === "SIMULATED",
+        error:
+          freshRefund.status === "PENDING"
+            ? "Novac accepted the refund and it is still processing."
+            : freshRefund.status === "FAILED"
+              ? (freshRefund.failureReason ?? "Novac reports this refund as failed.")
+              : null,
+      };
+    }
     return {
-      ok: existing.status !== "PENDING",
+      ok: true,
       refundId: existing.id,
       refundStatus: existing.status,
       orderStatus: order.status,
       paymentStatus: order.payment.status,
       simulated: existing.status === "SIMULATED",
-      error:
-        existing.status === "PENDING"
-          ? "A refund is already pending for this payment."
-          : null,
+      error: null,
     };
   }
 

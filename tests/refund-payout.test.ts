@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { getDb } from "@/lib/db";
 import { autoRejectStaleOrders } from "@/lib/auto-reject";
 import { runPayouts } from "@/lib/payouts";
-import { refundOrder } from "@/lib/refunds";
+import { refundOrder, syncPendingRefunds } from "@/lib/refunds";
 import {
   createTestOrder,
   createTestVendor,
@@ -81,6 +81,92 @@ describe("reject -> refund", () => {
     });
     expect(refund.status).toBe("SIMULATED");
     expect(freshOrder.status).toBe("REFUNDED");
+  });
+
+  it("reconciles a PENDING refund to SUCCESSFUL when Novac later confirms it", async () => {
+    const vendor = await createTestVendor();
+    const { order, payment } = await createTestOrder({
+      vendorId: vendor.id,
+      status: "PAID",
+    });
+
+    const first = await refundOrder(order.id, {
+      source: "AUTO",
+      reason: "No vendor response within 10 minutes",
+      gateway: fakeGateway({
+        refund: async () =>
+          makeRefundResult({ status: "PENDING", refundReference: "NR-TEST-1" }),
+      }),
+    });
+    expect(first.ok).toBe(false);
+    expect(first.refundStatus).toBe("PENDING");
+    expect((await getDb().order.findUniqueOrThrow({ where: { id: order.id } })).status).toBe(
+      "REJECTED"
+    );
+
+    let statusCalls = 0;
+    let refundCalls = 0;
+    const second = await refundOrder(order.id, {
+      source: "ADMIN",
+      gateway: fakeGateway({
+        refund: async () => {
+          refundCalls += 1;
+          return makeRefundResult();
+        },
+        getRefundStatus: async (reference) => {
+          statusCalls += 1;
+          expect(reference).toBe(payment.reference);
+          return makeRefundResult({ status: "SUCCESSFUL", refundReference: "NR-TEST-1" });
+        },
+      }),
+    });
+
+    expect(statusCalls).toBe(1);
+    expect(refundCalls).toBe(0);
+    expect(second.ok).toBe(true);
+    expect(second.refundStatus).toBe("SUCCESSFUL");
+    expect(second.orderStatus).toBe("REFUNDED");
+    expect(second.paymentStatus).toBe("REFUNDED");
+
+    const refund = await getDb().refund.findFirstOrThrow({
+      where: { paymentId: payment.id },
+    });
+    expect(refund.status).toBe("SUCCESSFUL");
+  });
+
+  it("syncPendingRefunds marks FAILED when Novac reports the refund failed", async () => {
+    const vendor = await createTestVendor();
+    const { order, payment } = await createTestOrder({
+      vendorId: vendor.id,
+      status: "PAID",
+    });
+
+    await refundOrder(order.id, {
+      source: "VENDOR",
+      gateway: fakeGateway({
+        refund: async () =>
+          makeRefundResult({ status: "PENDING", refundReference: "NR-TEST-2" }),
+      }),
+    });
+
+    const results = await syncPendingRefunds({
+      gateway: fakeGateway({
+        getRefundStatus: async () =>
+          makeRefundResult({ status: "FAILED", error: "Refund reversed by bank" }),
+      }),
+    });
+
+    expect(results).toHaveLength(1);
+    expect(results[0].status).toBe("FAILED");
+    const refund = await getDb().refund.findFirstOrThrow({
+      where: { paymentId: payment.id },
+    });
+    const freshOrder = await getDb().order.findUniqueOrThrow({
+      where: { id: order.id },
+    });
+    expect(refund.status).toBe("FAILED");
+    expect(refund.failureReason).toContain("Refund reversed");
+    expect(freshOrder.status).toBe("REJECTED");
   });
 
   it("auto-rejects a PAID order after 10 minutes", async () => {

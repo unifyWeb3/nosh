@@ -1089,6 +1089,7 @@ export interface NovacGateway {
     reference: string,
     notes?: { customerNote?: string; merchantNote?: string }
   ): Promise<RefundResult>;
+  getRefundStatus(reference: string): Promise<RefundResult>;
 }
 
 export const novacGateway: NovacGateway = {
@@ -1098,6 +1099,7 @@ export const novacGateway: NovacGateway = {
   verifyAccount,
   initiateTransfer,
   refund,
+  getRefundStatus,
 };
 
 /** Exposed for the health endpoint and smoke script without exposing keys. */

@@ -284,6 +284,8 @@ export function fakeGateway(
     verifyAccount: async () => makeAccountResult(),
     initiateTransfer: async () => makeTransferResult(),
     refund: async () => makeRefundResult(),
+    getRefundStatus: async () =>
+      makeRefundResult({ status: "PENDING", refundReference: "NR-TEST-PENDING" }),
   };
   return { ...base, ...overrides };
 }
