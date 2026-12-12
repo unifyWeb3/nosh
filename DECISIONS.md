@@ -34,7 +34,7 @@ document or exercised in the test suite; everything else is a stated assumption.
 | 14 | Verify statuses map `pending`, `verification_pending`, `successful`, `failed`, `abandoned`, `reversed`; extra spellings are accepted defensively. | The six documented values come from the OpenAPI enums. Unknown values leave the payment unchanged and record the raw status in `lastVerifyError`. |
 | 15 | Webhooks are triggers only. Nothing becomes paid from a webhook payload. | Novac has no documented signature header. Verify is the trust boundary. |
 | 16 | Store the webhook first, acknowledge, then process. Duplicate deliveries are idempotent. | Prevents lost events and duplicate transitions. A DB failure returns 500 so Novac retries. |
-| 17 | Webhook IP `18.233.137.110` is the documented/default source. Test mode logs mismatches but accepts; live rejects only with `ENFORCE_WEBHOOK_IP=true`. | Avoids locking a demo out while keeping a production switch. **Unverified**: the IP was taken from Novac documentation and not observed live. |
+| 17 | Webhook IP `18.233.137.110` is the documented/default source. Test mode logs mismatches but accepts; live rejects only with `ENFORCE_WEBHOOK_IP=true`. | Avoids locking a demo out while keeping a production switch. **Verified live 2026-12-12**: a real Novac test webhook for `NOSH-MAMAPUT-CF3361A4` arrived with `ipAllowed: true` and processed `verified:SUCCESSFUL`. |
 | 18 | A later `SUCCESSFUL` may override `FAILED`/`ABANDONED`; success is never downgraded. | Novac retries and events arrive out of order. Tested. |
 | 19 | Page polling throttles Verify to once per 10 seconds; redirects and webhooks force a fresh check. | Prevents hammering Novac while keeping the return-from-checkout path instant. |
 | 20 | Split payment is behind `FEATURE_SPLIT`, **off by default**, flat split of the subtotal in naira, vendor `splitReferenceCode`. | Optional jam feature; fails back to normal checkout on refusal, then settles by payout. |
@@ -62,6 +62,9 @@ document or exercised in the test suite; everything else is a stated assumption.
 | 37 | A Verify verdict of `successful` counts as paid **only with payment evidence**: non-empty `channel`, or `card.last4Digits`, or `transferDetail.accountNumber` in the Verify response, or a received successful webhook for that reference. Otherwise the payment stays `PENDING` and polling continues. | **Verified live 2026-12-11**: Novac test mode returns `status:"successful"` (HTTP 200, `gatewayResponseCode:"00"`) for initiated-but-unpaid checkouts with all evidence fields empty. Status-mapping tests in `tests/novac-money.test.ts` pin this exact response; `tests/order-flow.test.ts` proves such an order never reaches `PAID` and pays once evidence (or a successful webhook) arrives. |
 | 38 | **Never call Verify before the checkout redirect returns or a webhook arrives.** Student polling (`syncPaymentForOrderPoll`) verifies only after a redirect return, after a received successful webhook, or once the payment already left `INITIATED` via an earlier post-payment Verify. The smoke script initiates only by default; Verify runs solely via explicit `--verify <ref>` after payment. | A pre-payment Verify in test mode poisons the transaction (fee step 400 `Transaction record does not exist`, `card-payment` 400, evidence never populates — see the 2026-12-12 clean retest below). Commits `e35496b` (poll gate + smoke) and `930e697` (redirect-return detection). |
 | 39 | Hosted checkout is the only/default payment flow. No `FEATURE_CUSTOM_CHECKOUT` card form was added. | The clean retest (no pre-payment Verify) completed end-to-end on the hosted page: fee step HTTP 200, `card-payment` HTTP 200, redirect return, app Verify → `PAID`. The earlier fee-step 400s all involved transactions that had been verified before payment. If live mode ever shows fee failures on untouched transactions, revisit a `card-payment` fallback then. |
+| 40 | Pending refunds are reconciled lazily against Novac’s refund-status endpoint (queried by payment reference; the refund-reference form 404s). | Live lesson 2026-12-12: auto-reject refund submitted `pending`, Novac settled it, Nosh stayed `PENDING`/`REJECTED` forever. `syncPendingRefunds` now runs on admin overview, order poll, and refund retries (`e40765c`). |
+| 41 | No student accounts yet. Guest checkout stays; “My orders” on the home page lists orders remembered in this browser (`localStorage`), linking to the tracking page. | Chowdeck-style accounts (OTP signup, wallet, saved cards, cross-device order history) are the roadmap, not the starting point: guest checkout has zero signup friction for a one-off campus order, and accounts add auth/support cost. Ship phone-OTP accounts when reorder/history across devices is demanded — vendor/admin dashboards already exist per-role. |
+| 42 | `/admin` (and vendor console) are **not linked from the public header**. Vendor console stays in the footer’s Operators column for kitchen discovery; Admin is unlinked everywhere public. | Hiding a link is not security — `/admin` remains password + signed-session protected either way — but advertising the operator surface in consumer nav invites attacks/typosquatting confusion and looks unfinished to students. Operators bookmark their console. |
 
 ## Live Novac test-mode responses (2026-12-11)
 
@@ -279,7 +282,8 @@ therefore stays the default and only flow; the conditional
 | Hosted checkout end-to-end (initiate → hosted pay → redirect → app Verify → PAID), no pre-payment Verify | **Verified 2026-12-12** clean retest `NOSH-MAMAPUT-FC1E45D4` — see above; first app Verify logged after payment |
 | No Verify before checkout redirect returns / webhook arrives (poll route, smoke script) | `tests/order-flow.test.ts` poll-gating tests; commits `e35496b`, `930e697` |
 | Real Novac key policy | **Verified 2026-12-11**: initiate = public key (HTTP 200 first try), verify = secret key (HTTP 200), `card-payment` = public key |
-| Real webhook source IP | **Unverified** — documentation value only |
+| Real webhook source IP | **Verified live 2026-12-12** — `ipAllowed: true` on a real test webhook |
+| Pending refund reconciliation (Novac settles async; status endpoint by payment reference) | `tests/refund-payout.test.ts` |
 | Real virtual-account response fields | **Unverified** — undocumented; capability not exposed |
 
 ## Known gaps and risks
@@ -295,15 +299,21 @@ therefore stays the default and only flow; the conditional
 2. **No production database in this workspace.** `DATABASE_URL` is still the
    placeholder. `prisma db push`, `seed`, the build and the live flow need a real
    Postgres URL.
-3. **Webhook IP enforcement is documentation-based.** If Novac adds a signature
-   or changes the source IP, Verify still protects money state, but events may be
-   rejected in live mode.
+3. **Webhook IP enforcement still has no signature backup.** The documented
+   IP is now observed live (`ipAllowed: true`, 2026-12-12), but Novac sends
+   no signature header. Verify still protects money state; enabling
+   `ENFORCE_WEBHOOK_IP=true` in live mode remains a policy decision.
 4. **In-memory rate limits** reset on deploy and are per instance.
 5. **Lazy auto-reject** depends on someone opening a page or the cron being
    configured. An order can sit `PAID` longer than ten minutes if nobody looks;
    it is still refunded on the next dashboard/admin/order load.
-6. **Refund pending state** is not polled in the background. If Novac returns
-   `PENDING`, the refund stays pending until an operator checks or Novac retries.
+6. **Pending refunds reconcile lazily** on admin overview, order poll, and
+   refund retries (no background worker). A refund Novac accepted as
+   `PENDING` at submission settles to `REFUNDED` on the next such load once
+   Novac’s status endpoint reports `successful` — observed live 2026-12-12
+   on `NOSH-MAMAPUT-CF3361A4` (auto-reject refund ₦2,350, Novac
+   `successful`, Nosh initially stuck `PENDING` until this reconciliation
+   shipped in `e40765c`).
 7. **No migrations.** The project uses `prisma db push`; production should adopt
    migrations before schema changes matter.
 
