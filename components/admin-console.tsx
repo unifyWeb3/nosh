@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { formatNaira, nairaToKobo } from "@/lib/money";
+import { minutesToTimeInput, parseTimeInput } from "@/lib/order-policy";
 import { formatDateTimeLagos, formatTimeLagos } from "@/lib/time";
 import type { OrderView } from "@/components/order-tracker";
 
@@ -30,6 +31,8 @@ interface AdminVendor {
   location: string;
   isOpen: boolean;
   prepMinutes: number;
+  opensAtMinutes: number | null;
+  closesAtMinutes: number | null;
   payoutBankCode: string | null;
   payoutAccountNumber: string | null;
   payoutAccountName: string | null;
@@ -670,8 +673,8 @@ export function AdminConsole() {
                 vendor={vendor}
                 onToggle={() => toggleVendor(vendor)}
                 onToggleItem={toggleItem}
-                onMenuAdded={async (name) => {
-                  setNotice(`${name} added to ${vendor.name}.`);
+                onMenuAdded={async (message) => {
+                  setNotice(message);
                   await load(false);
                 }}
                 onError={(message) => setError(message)}
@@ -738,7 +741,7 @@ function VendorCard({
   vendor: AdminVendor;
   onToggle: () => void;
   onToggleItem: (item: MenuItem) => void;
-  onMenuAdded: (name: string) => void;
+  onMenuAdded: (message: string) => void;
   onError: (message: string) => void;
 }) {
   const [name, setName] = useState("");
@@ -751,6 +754,37 @@ function VendorCard({
   const [modName, setModName] = useState("");
   const [modPrice, setModPrice] = useState("");
   const [modSaving, setModSaving] = useState(false);
+  const [opensAt, setOpensAt] = useState(minutesToTimeInput(vendor.opensAtMinutes));
+  const [closesAt, setClosesAt] = useState(minutesToTimeInput(vendor.closesAtMinutes));
+  const [hoursSaving, setHoursSaving] = useState(false);
+
+  async function saveHours(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const opens = opensAt ? parseTimeInput(opensAt) : null;
+    const closes = closesAt ? parseTimeInput(closesAt) : null;
+    if ((opens === null) !== (closes === null)) {
+      onError("Set both an opening and a closing time, or clear both.");
+      return;
+    }
+    setHoursSaving(true);
+    try {
+      const response = await fetch(`/api/admin/vendors/${vendor.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ opensAtMinutes: opens, closesAtMinutes: closes }),
+      });
+      const body = (await response.json().catch(() => ({}))) as { error?: string };
+      if (!response.ok) {
+        onError(body.error ?? "Could not save the opening hours.");
+        return;
+      }
+      onMenuAdded(opens === null ? `Opening hours cleared for ${vendor.name}.` : `Opening hours saved for ${vendor.name}.`);
+    } catch {
+      onError("Network error while saving the opening hours.");
+    } finally {
+      setHoursSaving(false);
+    }
+  }
 
   async function addItem(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -779,7 +813,7 @@ function VendorCard({
       setPriceNaira("");
       setDescription("");
       setImageUrl("");
-      onMenuAdded(body.item?.name ?? "Item");
+      onMenuAdded(`${body.item?.name ?? "Item"} added to ${vendor.name}.`);
     } catch {
       onError("Network error while adding the item.");
     } finally {
@@ -811,7 +845,7 @@ function VendorCard({
       setModName("");
       setModPrice("");
       setModItemId(null);
-      onMenuAdded(`${body.modifier?.name ?? "Option"} added to ${item.name}`);
+      onMenuAdded(`${body.modifier?.name ?? "Option"} added to ${item.name}.`);
     } catch {
       onError("Network error while adding the option.");
     } finally {
@@ -845,6 +879,27 @@ function VendorCard({
               : "not set"}
             {vendor.splitReferenceCode ? " · split enabled" : ""}
           </p>
+          <form onSubmit={saveHours} className="mt-2 flex flex-wrap items-center gap-2 text-[11px] text-ink/50">
+            <span>Hours (Lagos):</span>
+            <input
+              type="time"
+              className="field w-28 py-1"
+              value={opensAt}
+              onChange={(event) => setOpensAt(event.target.value)}
+              aria-label="Opens at"
+            />
+            <span>to</span>
+            <input
+              type="time"
+              className="field w-28 py-1"
+              value={closesAt}
+              onChange={(event) => setClosesAt(event.target.value)}
+              aria-label="Closes at"
+            />
+            <button type="submit" className="btn-ghost btn-small" disabled={hoursSaving}>
+              {hoursSaving ? "Saving" : "Save hours"}
+            </button>
+          </form>
         </div>
         <button type="button" className="btn-ghost btn-small" onClick={onToggle}>
           {vendor.isOpen ? "Close" : "Open"}

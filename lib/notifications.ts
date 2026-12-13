@@ -375,6 +375,7 @@ export async function queueOrderNotification(
     platformFeeKobo: order.platformFeeKobo,
     prepMinutes: order.vendor.prepMinutes,
     specialInstructions: order.specialInstructions,
+    collectorName: order.collectorName,
     items: toOrderItems(order.itemsJson).map((item) => ({
       name: item.name,
       quantity: item.quantity,

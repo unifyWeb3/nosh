@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { jsonError } from "@/lib/api";
 import { autoRejectStaleOrders } from "@/lib/auto-reject";
+import { expireUncollectedOrders } from "@/lib/expiry";
 import { getDb } from "@/lib/db";
 import { serializeOrder } from "@/lib/order-view";
 import { orderInclude } from "@/lib/order-queries";
@@ -15,6 +16,7 @@ const VISIBLE_STATUSES = [
   "ACCEPTED",
   "READY",
   "COLLECTED",
+  "EXPIRED",
   "REJECTED",
   "REFUNDED",
 ] as const;
@@ -30,6 +32,9 @@ export async function GET() {
     }
 
     await autoRejectStaleOrders({ vendorId: vendor.id, limit: 20 });
+    await expireUncollectedOrders({ vendorId: vendor.id }).catch((error) => {
+      console.error("[vendor] expiry failed", error);
+    });
 
     const db = getDb();
     const now = new Date();
@@ -66,7 +71,7 @@ export async function GET() {
         db.order.aggregate({
           where: {
             vendorId: vendor.id,
-            status: "COLLECTED",
+            status: { in: ["COLLECTED", "EXPIRED"] },
             payoutId: null,
             splitSettled: false,
           },
@@ -119,6 +124,8 @@ export async function GET() {
         location: vendor.location,
         isOpen: vendor.isOpen,
         prepMinutes: vendor.prepMinutes,
+        opensAtMinutes: vendor.opensAtMinutes,
+        closesAtMinutes: vendor.closesAtMinutes,
         hasPayoutDetails: Boolean(
           vendor.payoutBankCode && vendor.payoutAccountNumber
         ),

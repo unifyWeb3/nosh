@@ -65,11 +65,12 @@ real transfer was made for demo data.
    the student's six-character code. The console polls every five seconds,
    chimes on a new paid order, and shows a live countdown that turns amber at
    5:00 and red at 2:00 before the automatic refund.
-5. After collection, rate the order (1-5 stars) on its tracking page; the
+5. Mark an order ready and leave it: the student page shows a warm window and a collection deadline, and an uncollected order closes as `EXPIRED` without a refund (the kitchen is still paid).
+6. After collection, rate the order (1-5 stars) on its tracking page; the
    average shows on the kitchen page and vendor console.
-6. Leave a paid order unaccepted for ten minutes to see the automatic reject and
+7. Leave a paid order unaccepted for ten minutes to see the automatic reject and
    full refund.
-7. Sign in at `/admin` and open **Settlements** to run a payout batch. Vendors are
+8. Sign in at `/admin` and open **Settlements** to run a payout batch. Vendors are
    paid the subtotal of `COLLECTED`, not-yet-paid-out orders. The platform fee
    stays with Nosh. Test-mode refusals are recorded as `SIMULATED`.
 

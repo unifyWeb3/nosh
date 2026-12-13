@@ -6,7 +6,10 @@ import { formatNaira } from "@/lib/money";
 import {
   AUTO_REJECT_AFTER_MS,
   acceptanceUrgency,
+  collectionWindow,
   formatCountdown,
+  formatMinutesOfDay,
+  isWithinOpeningHours,
 } from "@/lib/order-policy";
 import { formatDateTimeLagos, formatTimeLagos, relativeFromNow } from "@/lib/time";
 import { formatAcceptDuration } from "@/lib/vendor-insights";
@@ -27,6 +30,8 @@ interface DashboardData {
     location: string;
     isOpen: boolean;
     prepMinutes: number;
+    opensAtMinutes: number | null;
+    closesAtMinutes: number | null;
     hasPayoutDetails: boolean;
   };
   stats: {
@@ -537,6 +542,19 @@ export function VendorConsole() {
           orders.
         </div>
       ) : null}
+      {data.vendor.isOpen &&
+      !isWithinOpeningHours(
+        data.vendor.opensAtMinutes,
+        data.vendor.closesAtMinutes,
+        new Date(now)
+      ) ? (
+        <div className="mt-5 rounded-xl border border-clay/25 bg-clay/5 p-3 text-xs text-clay">
+          Outside your opening hours (
+          {formatMinutesOfDay(data.vendor.opensAtMinutes ?? 0)} to{" "}
+          {formatMinutesOfDay(data.vendor.closesAtMinutes ?? 0)}). Students
+          cannot place new orders until you reopen.
+        </div>
+      ) : null}
       {!data.vendor.hasPayoutDetails ? (
         <div className="mt-5 rounded-xl border border-gold/35 bg-gold/10 p-3 text-xs text-[#7c5c1d]">
           No payout bank details on file. Ask the admin to add them before the
@@ -753,6 +771,7 @@ export function VendorConsole() {
           busyOrderId={busyOrderId}
           onAction={act}
           timeField="readyAt"
+          now={now}
         />
       </div>
 
@@ -994,6 +1013,32 @@ function OrderColumn({
                     </li>
                   ))}
                 </ul>
+
+                {order.collectorName ? (
+                  <p className="mt-2 rounded-lg border-l-4 border-leaf/60 bg-leaf/10 px-3 py-2 text-xs leading-5 text-forest">
+                    <span className="font-semibold">Collected by:</span>{" "}
+                    {order.collectorName}
+                  </p>
+                ) : null}
+
+                {order.status === "READY" && order.readyAt && now !== undefined ? (
+                  (() => {
+                    const window_ = collectionWindow(order.readyAt, now);
+                    const minutes = Math.ceil(window_.expiresInMs / 60_000);
+                    return (
+                      <p
+                        className={`mt-2 text-[11px] font-medium ${
+                          window_.warmRemainingMs > 0 ? "text-forest" : "text-[#7c5c1d]"
+                        }`}
+                      >
+                        {window_.warmRemainingMs > 0
+                          ? "Warm window running"
+                          : "Cooling"}
+                        {" · "}closes without refund in {Math.max(1, minutes)} min
+                      </p>
+                    );
+                  })()
+                ) : null}
 
                 {order.specialInstructions ? (
                   <p className="mt-2 rounded-lg border-l-4 border-gold/70 bg-gold/10 px-3 py-2 text-xs leading-5 text-[#7c5c1d]">

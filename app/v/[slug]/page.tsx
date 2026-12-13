@@ -4,6 +4,7 @@ import { notFound } from "next/navigation";
 import { OrderBuilder } from "@/components/order-builder";
 import { getVendorWithMenu } from "@/lib/orders";
 import { getPlatformFeeKobo } from "@/lib/settings";
+import { formatMinutesOfDay, kitchenAvailability } from "@/lib/order-policy";
 import { getVendorRatingStats } from "@/lib/ratings";
 
 export const dynamic = "force-dynamic";
@@ -53,6 +54,7 @@ export default async function VendorPage(props: {
 
   if (!vendor) notFound();
 
+  const availability = kitchenAvailability(vendor);
   const platformFeeKobo = await getPlatformFeeKobo().catch(() => 5000);
   const ratingStats = await getVendorRatingStats(vendor.id).catch(() => ({
     average: null,
@@ -75,16 +77,16 @@ export default async function VendorPage(props: {
             <h1 className="text-4xl text-forest sm:text-5xl">{vendor.name}</h1>
             <span
               className={
-                vendor.isOpen
+                availability.open
                   ? "pill border-leaf/30 bg-leaf/10 text-forest"
                   : "pill border-ink/15 bg-ink/5 text-ink/45"
               }
             >
-              {vendor.isOpen ? "Open" : "Closed"}
+              {availability.open ? "Open" : "Closed"}
             </span>
           </div>
           <p className="mt-2 text-sm text-ink/55">
-            {vendor.location} · about {vendor.prepMinutes} min prep · pickup
+            {vendor.location} · about {vendor.prepMinutes} min prep{vendor.opensAtMinutes != null && vendor.closesAtMinutes != null ? ` · ${formatMinutesOfDay(vendor.opensAtMinutes)} to ${formatMinutesOfDay(vendor.closesAtMinutes)}` : ""} · pickup
             code at the counter
             {ratingStats.count > 0 && ratingStats.average !== null ? (
               <>
@@ -106,11 +108,11 @@ export default async function VendorPage(props: {
         </div>
       </div>
 
-      {!vendor.isOpen ? (
+      {!availability.open ? (
         <div className="card mt-8 border-clay/25 bg-clay/5 p-6">
           <p className="font-semibold text-clay">This kitchen is closed</p>
           <p className="mt-1 text-sm text-ink/60">
-            You can look at the menu, but ordering is paused until it opens.
+            {availability.reason} You can look at the menu, but ordering is paused until it opens.
           </p>
         </div>
       ) : null}
@@ -119,7 +121,7 @@ export default async function VendorPage(props: {
         vendor={{
           slug: vendor.slug,
           name: vendor.name,
-          isOpen: vendor.isOpen,
+          isOpen: availability.open,
           prepMinutes: vendor.prepMinutes,
         }}
         items={vendor.menuItems.map((item) => ({

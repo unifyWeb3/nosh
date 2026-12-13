@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { MyOrders } from "@/components/my-orders";
 import { getDb } from "@/lib/db";
+import { kitchenAvailability } from "@/lib/order-policy";
 import { formatNaira } from "@/lib/money";
 import { formatTimeLagos } from "@/lib/time";
 
@@ -12,6 +13,8 @@ interface VendorCard {
   name: string;
   location: string;
   isOpen: boolean;
+  opensAtMinutes: number | null;
+  closesAtMinutes: number | null;
   prepMinutes: number;
   menuItems: Array<{
     id: string;
@@ -49,7 +52,7 @@ async function loadVendors(): Promise<{ vendors: VendorCard[]; error: string | n
 
 export default async function HomePage() {
   const { vendors, error } = await loadVendors();
-  const openCount = vendors.filter((vendor) => vendor.isOpen).length;
+  const openCount = vendors.filter((vendor) => kitchenAvailability(vendor).open).length;
 
   return (
     <div>
@@ -215,12 +218,12 @@ export default async function HomePage() {
                   </div>
                   <span
                     className={
-                      vendor.isOpen
+                      kitchenAvailability(vendor).open
                         ? "pill border-leaf/30 bg-leaf/10 text-forest"
                         : "pill border-ink/15 bg-ink/5 text-ink/45"
                     }
                   >
-                    {vendor.isOpen ? "Open" : "Closed"}
+                    {kitchenAvailability(vendor).open ? "Open" : "Closed"}
                   </span>
                 </div>
 

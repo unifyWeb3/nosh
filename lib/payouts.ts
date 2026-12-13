@@ -28,7 +28,7 @@ export interface RunPayoutsResult {
 }
 
 /**
- * Sum COLLECTED orders that are not yet in a payout, run a bank name check,
+ * Sum COLLECTED and EXPIRED (kitchen made it, student never came) orders that are not yet in a payout, run a bank name check,
  * then transfer the vendor share (subtotal only; the platform fee stays).
  */
 export async function runPayouts(options: {
@@ -79,11 +79,11 @@ export async function runPayouts(options: {
       const orders = await tx.order.findMany({
         where: {
           vendorId: vendor.id,
-          status: "COLLECTED",
+          status: { in: ["COLLECTED", "EXPIRED"] },
           payoutId: null,
           splitSettled: false,
         },
-        orderBy: { collectedAt: "asc" },
+        orderBy: { updatedAt: "asc" },
       });
       if (orders.length === 0) {
         return { payoutId: null, amountKobo: 0, orderCount: 0, orderIds: [] as string[] };

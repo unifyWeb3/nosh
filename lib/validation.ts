@@ -29,6 +29,7 @@ export const orderCreateSchema = z.object({
   customerEmail: z.string().trim().email().max(140),
   pickupSlot: z.string().trim().min(2).max(40),
   specialInstructions: z.string().trim().max(240).optional(),
+  collectorName: z.string().trim().min(2).max(60).optional(),
 });
 
 export const ratingSchema = z.object({
@@ -100,6 +101,8 @@ export const vendorCreateSchema = z.object({
 export const vendorUpdateSchema = z.object({
   isOpen: z.boolean().optional(),
   prepMinutes: z.number().int().min(1).max(180).optional(),
+  opensAtMinutes: z.number().int().min(0).max(1439).nullable().optional(),
+  closesAtMinutes: z.number().int().min(0).max(1439).nullable().optional(),
   pin: z.string().regex(/^\d{6}$/).optional(),
   payoutBankCode: z.string().trim().min(2).max(12).optional(),
   payoutAccountNumber: z.string().trim().regex(/^\d{10}$/).optional(),

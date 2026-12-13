@@ -6,6 +6,7 @@ import { formatNaira } from "@/lib/money";
 import { orderInclude } from "@/lib/order-queries";
 import { serializeOrder } from "@/lib/order-view";
 import { getPlatformFeeKobo } from "@/lib/settings";
+import { expireUncollectedOrders } from "@/lib/expiry";
 import { syncPendingRefunds } from "@/lib/refunds";
 import { processPendingNotifications } from "@/lib/notifications";
 import { requireAdminApi } from "@/lib/session";
@@ -30,6 +31,10 @@ export async function GET() {
       console.error("[admin] pending-refund sync failed", error);
     });
 
+    await expireUncollectedOrders({ limit: 50 }).catch((error) => {
+      console.error("[admin] expiry failed", error);
+    });
+
     // One of the lazy dispatch points for queued order notifications.
     await processPendingNotifications({ limit: 10 }).catch((error) => {
       console.error("[admin] notification dispatch failed", error);
@@ -49,6 +54,8 @@ export async function GET() {
             location: true,
             isOpen: true,
             prepMinutes: true,
+            opensAtMinutes: true,
+            closesAtMinutes: true,
             payoutBankCode: true,
             payoutAccountNumber: true,
             payoutAccountName: true,
@@ -81,7 +88,7 @@ export async function GET() {
         }),
         db.order.aggregate({
           where: {
-            status: "COLLECTED",
+            status: { in: ["COLLECTED", "EXPIRED"] },
             payoutId: null,
             splitSettled: false,
           },

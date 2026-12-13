@@ -1,9 +1,11 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { expireOrderIfUncollected } from "@/lib/expiry";
 import { OrderTracker } from "@/components/order-tracker";
 import { autoRejectOrderIfStale } from "@/lib/auto-reject";
 import { orderTimeline, serializeOrder } from "@/lib/order-view";
 import { getOrderByReference } from "@/lib/order-queries";
+import { getSupportWhatsApp } from "@/lib/env";
 import { isCheckoutRedirectReturn, syncPaymentFromNovac } from "@/lib/payments";
 
 export const dynamic = "force-dynamic";
@@ -83,6 +85,11 @@ export default async function OrderPage(props: {
     }
   }
 
+  if (order.status === "READY") {
+    await expireOrderIfUncollected(order.id).catch(() => false);
+    order = (await getOrderByReference(reference)) ?? order;
+  }
+
   if (order.status === "PAID" && order.paidAt) {
     const rejected = await autoRejectOrderIfStale(order.id).catch(() => false);
     if (rejected) {
@@ -104,6 +111,7 @@ export default async function OrderPage(props: {
         <OrderTracker
           initialOrder={view}
           initialTimeline={orderTimeline(view)}
+          supportWhatsApp={getSupportWhatsApp()}
         />
       </div>
     </div>

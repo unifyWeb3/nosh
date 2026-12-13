@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { formatNaira } from "@/lib/money";
+import { collectionWindow } from "@/lib/order-policy";
 import { rememberOrder } from "@/lib/my-orders";
 import {
   buildOrderUpdateMessage,
@@ -31,6 +32,8 @@ export interface OrderView {
     modifiers: Array<{ modifierId: string; name: string; priceKobo: number }>;
   }>;
   specialInstructions: string | null;
+  collectorName: string | null;
+  expiredAt: string | null;
   rating: { stars: number; comment: string | null; createdAt: string } | null;
   customer: { name: string; phone: string; email: string };
   pickupSlot: string;
@@ -78,7 +81,13 @@ export interface TimelineEntry {
   note?: string;
 }
 
-const FINAL = new Set(["COLLECTED", "REFUNDED", "PAYMENT_FAILED", "ABANDONED"]);
+const FINAL = new Set([
+  "COLLECTED",
+  "EXPIRED",
+  "REFUNDED",
+  "PAYMENT_FAILED",
+  "ABANDONED",
+]);
 
 const STATUS_COPY: Record<
   string,
@@ -109,6 +118,12 @@ const STATUS_COPY: Record<
     tone: "border-ink/15 bg-ink/5 text-ink/60",
     blurb: "Enjoy. This order is closed.",
   },
+  EXPIRED: {
+    label: "Not collected",
+    tone: "border-ink/20 bg-ink/5 text-ink/60",
+    blurb:
+      "This order was ready but not collected in time, so it has closed. It is not refunded because the food was prepared.",
+  },
   REJECTED: {
     label: "Rejected · refund started",
     tone: "border-clay/35 bg-clay/10 text-clay",
@@ -134,9 +149,11 @@ const STATUS_COPY: Record<
 export function OrderTracker({
   initialOrder,
   initialTimeline,
+  supportWhatsApp,
 }: {
   initialOrder: OrderView;
   initialTimeline: TimelineEntry[];
+  supportWhatsApp?: string | null;
 }) {
   const [order, setOrder] = useState(initialOrder);
   const [timeline, setTimeline] = useState(initialTimeline);
@@ -161,7 +178,14 @@ export function OrderTracker({
   const [ratingComment, setRatingComment] = useState("");
   const [ratingError, setRatingError] = useState<string | null>(null);
   const [ratingSubmitting, setRatingSubmitting] = useState(false);
+  const [clock, setClock] = useState(() => Date.now());
   const inFlight = useRef(false);
+
+  useEffect(() => {
+    if (order.status !== "READY") return;
+    const timer = window.setInterval(() => setClock(Date.now()), 15_000);
+    return () => window.clearInterval(timer);
+  }, [order.status]);
 
   useEffect(() => {
     setAppOrigin(window.location.origin);
@@ -240,6 +264,37 @@ export function OrderTracker({
           <p className="mt-5 max-w-xl text-sm leading-6 text-ink/60">
             {status.blurb}
           </p>
+
+          {order.status === "READY" && order.readyAt
+            ? (() => {
+                const window_ = collectionWindow(order.readyAt, clock);
+                const warmMinutes = Math.ceil(window_.warmRemainingMs / 60_000);
+                const leftMinutes = Math.max(
+                  1,
+                  Math.ceil(window_.expiresInMs / 60_000)
+                );
+                const warm = window_.warmRemainingMs > 0;
+                return (
+                  <p
+                    className={`mt-4 rounded-xl border px-4 py-3 text-sm leading-6 ${
+                      warm
+                        ? "border-leaf/30 bg-leaf/10 text-forest"
+                        : "border-gold/40 bg-gold/10 text-[#7c5c1d]"
+                    }`}
+                  >
+                    {warm
+                      ? `Fresh and warm for about ${warmMinutes} more minute${warmMinutes === 1 ? "" : "s"}.`
+                      : "It has been ready a while and is cooling."}{" "}
+                    Collect within {leftMinutes} minute
+                    {leftMinutes === 1 ? "" : "s"} (by{" "}
+                    {formatTimeLagos(
+                      new Date(clock + window_.expiresInMs)
+                    )}
+                    ) or the order closes without a refund.
+                  </p>
+                );
+              })()
+            : null}
 
           <div className="mt-7 grid gap-4 sm:grid-cols-[1fr_auto] sm:items-center">
             <div className="rounded-2xl border border-dashed border-ink/20 bg-paper/60 px-5 py-4">
@@ -385,6 +440,12 @@ export function OrderTracker({
               <dd className="font-mono text-sm">{formatNaira(order.totalKobo)}</dd>
             </div>
           </dl>
+          {order.collectorName ? (
+            <p className="mt-4 rounded-lg border-l-4 border-leaf/50 bg-leaf/10 px-3 py-2 text-xs leading-5 text-ink/65">
+              <span className="font-semibold text-ink/80">Collected by:</span>{" "}
+              {order.collectorName}. Share the pickup code with them.
+            </p>
+          ) : null}
           {order.specialInstructions ? (
             <p className="mt-4 rounded-lg border-l-4 border-gold/60 bg-gold/10 px-3 py-2 text-xs leading-5 text-ink/65">
               <span className="font-semibold text-ink/80">Your note to the kitchen:</span>{" "}
@@ -573,6 +634,18 @@ export function OrderTracker({
           <button type="button" onClick={() => void refresh()} className="btn-ghost">
             Check now
           </button>
+          {supportWhatsApp ? (
+            <a
+              className="btn-ghost no-underline"
+              target="_blank"
+              rel="noreferrer"
+              href={`https://wa.me/${supportWhatsApp}?text=${encodeURIComponent(
+                `Hi Nosh support, I need help with order ${order.reference} from ${order.vendor.name} (status: ${order.status.toLowerCase().replace(/_/g, " ")}).`
+              )}`}
+            >
+              Problem with this order?
+            </a>
+          ) : null}
         </div>
       </aside>
     </div>

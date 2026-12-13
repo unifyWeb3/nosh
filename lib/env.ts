@@ -119,6 +119,16 @@ export function getPlatformFeeKoboFromEnv(): number {
   return Number.isFinite(parsed) && parsed >= 0 ? Math.floor(parsed) : 5000;
 }
 
+/** Digits only, international format, e.g. 2348012345678. Optional. */
+export function getSupportWhatsApp(): string | null {
+  const raw = optional("SUPPORT_WHATSAPP");
+  if (!raw) return null;
+  const digits = raw.replace(/\D/g, "");
+  if (digits.startsWith("234")) return digits;
+  if (digits.startsWith("0")) return `234${digits.slice(1)}`;
+  return digits || null;
+}
+
 export function getCronSecret(): string | null {
   return optional("CRON_SECRET") ?? null;
 }

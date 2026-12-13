@@ -31,6 +31,8 @@ export interface PublicOrderView {
   };
   items: OrderItemView[];
   specialInstructions: string | null;
+  collectorName: string | null;
+  expiredAt: string | null;
   rating: { stars: number; comment: string | null; createdAt: string } | null;
   customer: { name: string; phone: string; email: string };
   pickupSlot: string;
@@ -121,6 +123,8 @@ export function serializeOrder(order: OrderWithRelations): PublicOrderView {
     },
     items: toOrderItems(order.itemsJson),
     specialInstructions: order.specialInstructions ?? null,
+    collectorName: order.collectorName ?? null,
+    expiredAt: order.expiredAt?.toISOString() ?? null,
     rating: order.rating
       ? {
           stars: order.rating.stars,
@@ -250,6 +254,16 @@ export function orderTimeline(order: PublicOrderView): Array<{
       at: order.rejectedAt,
       state: "failed" as const,
       note: order.rejectionReason ?? undefined,
+    });
+  }
+
+  if (order.expiredAt) {
+    entries.push({
+      key: "expired",
+      label: "Not collected, order closed",
+      at: order.expiredAt,
+      state: "failed" as const,
+      note: "Not refunded: the food was prepared",
     });
   }
 

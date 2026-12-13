@@ -4,6 +4,7 @@ import { autoRejectOrderIfStale } from "@/lib/auto-reject";
 import { orderTimeline, serializeOrder } from "@/lib/order-view";
 import { getOrderByReference } from "@/lib/order-queries";
 import { isCheckoutRedirectReturn, syncPaymentForOrderPoll } from "@/lib/payments";
+import { expireOrderIfUncollected } from "@/lib/expiry";
 import { syncPendingRefunds } from "@/lib/refunds";
 import { dispatchNotificationsForOrder } from "@/lib/notifications";
 
@@ -57,6 +58,11 @@ export async function GET(
       if (rejected) {
         order = await getOrderByReference(reference);
       }
+    }
+
+    if (order?.status === "READY") {
+      const expired = await expireOrderIfUncollected(order.id).catch(() => false);
+      if (expired) order = (await getOrderByReference(reference)) ?? order;
     }
 
     if (

@@ -16,6 +16,7 @@ const STATUS_LABELS: Record<string, string> = {
   ACCEPTED: "Accepted",
   READY: "Ready",
   COLLECTED: "Collected",
+  EXPIRED: "Not collected",
   REJECTED: "Rejected",
   REFUNDED: "Refunded",
   PAYMENT_FAILED: "Payment failed",

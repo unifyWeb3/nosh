@@ -45,6 +45,7 @@ enum OrderStatus {
   REFUNDED
   PAYMENT_FAILED
   ABANDONED
+  EXPIRED
 }
 
 enum PayoutStatus {
@@ -74,6 +75,7 @@ enum NotificationEvent {
   REJECTED
   REFUNDED
   PAYMENT_FAILED
+  EXPIRED
 }
 
 enum NotificationStatus {
@@ -91,6 +93,8 @@ model Vendor {
   location           String
   isOpen             Boolean    @default(true)
   prepMinutes        Int        @default(15)
+  opensAtMinutes     Int?
+  closesAtMinutes    Int?
   payoutBankCode     String?
   payoutAccountNumber String?
   payoutAccountName  String?
@@ -140,6 +144,7 @@ model Order {
   pickupCode       String
   pickupSlot       String
   specialInstructions String?
+  collectorName    String?
   status           OrderStatus @default(AWAITING_PAYMENT)
   rejectionReason  String?
   splitSettled     Boolean     @default(false)
@@ -151,6 +156,7 @@ model Order {
   collectedAt      DateTime?
   rejectedAt       DateTime?
   refundedAt       DateTime?
+  expiredAt        DateTime?
   createdAt        DateTime    @default(now())
   updatedAt        DateTime    @updatedAt
 

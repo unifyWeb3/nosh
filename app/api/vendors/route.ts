@@ -16,6 +16,8 @@ export async function GET() {
         location: true,
         isOpen: true,
         prepMinutes: true,
+        opensAtMinutes: true,
+        closesAtMinutes: true,
       },
     });
     return NextResponse.json({ vendors });

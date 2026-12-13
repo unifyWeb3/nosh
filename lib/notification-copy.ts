@@ -6,7 +6,8 @@ export type NotificationEventName =
   | "READY"
   | "REJECTED"
   | "REFUNDED"
-  | "PAYMENT_FAILED";
+  | "PAYMENT_FAILED"
+  | "EXPIRED";
 
 export interface NotificationSnapshotItem {
   name: string;
@@ -27,6 +28,7 @@ export interface NotificationOrderSnapshot {
   platformFeeKobo?: number;
   prepMinutes?: number;
   specialInstructions?: string | null;
+  collectorName?: string | null;
   items: NotificationSnapshotItem[];
   rejectionReason?: string | null;
 }
@@ -44,6 +46,7 @@ const EVENT_LABELS: Record<string, string> = {
   REJECTED: "could not be accepted",
   REFUNDED: "refunded",
   PAYMENT_FAILED: "payment was not confirmed",
+  EXPIRED: "closed because it was not collected in time",
 };
 
 function firstName(name: string): string {
@@ -156,6 +159,14 @@ function eventCopy(
           : `We've refunded ${formatNaira(order.totalKobo)} to your original payment method. Banks usually show it within a few business days.${reason ? `\nReason: ${reason}` : ""}`,
         cta: "View refund details",
       };
+    case "EXPIRED":
+      return {
+        subject: `Order not collected: ${order.vendorName}`,
+        eyebrow: "Order closed",
+        headline: "Your order was not collected in time",
+        body: `Your food was ready at ${order.vendorName} but was not picked up, so the order has closed. Food that has been sitting is not safe to keep, so this order is not refunded. Next time, collect within 30 minutes of the ready email.`,
+        cta: "View order",
+      };
     case "PAYMENT_FAILED":
       return {
         subject: `Payment not confirmed · ${order.reference}`,
@@ -215,6 +226,7 @@ export function buildNotificationCopy(
     "",
     `Pickup: ${pickup}`,
     ...(showCode ? [`Pickup code: ${order.pickupCode}`] : []),
+    ...(order.collectorName ? [`Collected by: ${order.collectorName}`] : []),
     ...(instructions ? [`Your note to the kitchen: “${instructions}”`] : []),
     "",
     `${copy.cta}: ${trackingUrl}`,
@@ -294,6 +306,7 @@ export function buildNotificationCopy(
           </table>
 
           <div style="margin-top:20px;font-size:14px;color:#3d4a41"><strong style="color:#18221d">Pickup:</strong> ${escapeHtml(pickup)}</div>
+          ${order.collectorName ? `<div style="margin-top:8px;font-size:14px;color:#3d4a41"><strong style="color:#18221d">Collected by:</strong> ${escapeHtml(order.collectorName)}</div>` : ""}
           ${codeBlock}
           ${notesBlock}
 

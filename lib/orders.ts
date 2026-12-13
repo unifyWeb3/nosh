@@ -10,6 +10,7 @@ import {
   type NovacGateway,
 } from "@/lib/novac";
 import { applyPaymentStatus } from "@/lib/payments";
+import { kitchenAvailability } from "@/lib/order-policy";
 
 export interface CartLineInput {
   menuItemId: string;
@@ -35,6 +36,7 @@ export interface CreateOrderInput {
   customerEmail: string;
   pickupSlot: string;
   specialInstructions?: string | null;
+  collectorName?: string | null;
 }
 
 export interface CreateOrderResult {
@@ -93,13 +95,14 @@ export async function createOrderWithCheckout(
       splitFellBack: false,
     };
   }
-  if (!vendor.isOpen) {
+  const availability = kitchenAvailability(vendor);
+  if (!availability.open) {
     return {
       ok: false,
       orderReference: null,
       paymentRedirectUrl: null,
       orderId: null,
-      error: "This kitchen is closed right now.",
+      error: `This kitchen is closed right now. ${availability.reason ?? ""}`.trim(),
       splitUsed: false,
       splitFellBack: false,
     };
@@ -210,6 +213,7 @@ export async function createOrderWithCheckout(
             pickupCode: attemptCode,
             pickupSlot: input.pickupSlot,
             specialInstructions: input.specialInstructions?.trim() || null,
+            collectorName: input.collectorName?.trim() || null,
             status: "AWAITING_PAYMENT",
           },
         });

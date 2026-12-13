@@ -56,6 +56,12 @@ export async function PATCH(
       data: {
         ...(body.isOpen !== undefined ? { isOpen: body.isOpen } : {}),
         ...(body.prepMinutes !== undefined ? { prepMinutes: body.prepMinutes } : {}),
+        ...(body.opensAtMinutes !== undefined
+          ? { opensAtMinutes: body.opensAtMinutes }
+          : {}),
+        ...(body.closesAtMinutes !== undefined
+          ? { closesAtMinutes: body.closesAtMinutes }
+          : {}),
         ...(body.pin ? { pinHash: hashPin(body.pin) } : {}),
         ...(body.payoutBankCode ? { payoutBankCode: body.payoutBankCode } : {}),
         ...(body.payoutAccountNumber
@@ -78,6 +84,8 @@ export async function PATCH(
         name: updated.name,
         isOpen: updated.isOpen,
         prepMinutes: updated.prepMinutes,
+        opensAtMinutes: updated.opensAtMinutes,
+        closesAtMinutes: updated.closesAtMinutes,
         payoutBankCode: updated.payoutBankCode,
         payoutAccountNumber: updated.payoutAccountNumber,
         payoutAccountName: updated.payoutAccountName,

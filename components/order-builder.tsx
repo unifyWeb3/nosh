@@ -77,6 +77,8 @@ export function OrderBuilder({ vendor, items, platformFeeKobo }: OrderBuilderPro
   const [email, setEmail] = useState("");
   const [pickupChoice, setPickupChoice] = useState<PickupChoice>("ASAP");
   const [specialInstructions, setSpecialInstructions] = useState("");
+  const [someoneElse, setSomeoneElse] = useState(false);
+  const [collectorName, setCollectorName] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [failedReference, setFailedReference] = useState<string | null>(null);
@@ -223,6 +225,8 @@ export function OrderBuilder({ vendor, items, platformFeeKobo }: OrderBuilderPro
           customerEmail: email,
           pickupSlot,
           specialInstructions: specialInstructions.trim() || undefined,
+          collectorName:
+            someoneElse && collectorName.trim() ? collectorName.trim() : undefined,
         }),
       });
       const data = (await response.json().catch(() => ({}))) as {
@@ -672,6 +676,29 @@ export function OrderBuilder({ vendor, items, platformFeeKobo }: OrderBuilderPro
               autoComplete="email"
               required
             />
+          </div>
+
+          <div>
+            <label className="flex cursor-pointer items-center gap-2 text-sm text-ink/70">
+              <input
+                type="checkbox"
+                checked={someoneElse}
+                onChange={(event) => setSomeoneElse(event.target.checked)}
+              />
+              Someone else is collecting this
+            </label>
+            {someoneElse ? (
+              <input
+                className="field mt-2"
+                value={collectorName}
+                onChange={(event) => setCollectorName(event.target.value.slice(0, 60))}
+                placeholder="Their name, e.g. Tunde"
+                minLength={2}
+                maxLength={60}
+                required
+                aria-label="Name of the person collecting"
+              />
+            ) : null}
           </div>
 
           <div>

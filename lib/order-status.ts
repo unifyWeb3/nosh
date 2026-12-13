@@ -8,8 +8,9 @@ export const ORDER_TRANSITIONS: Record<OrderStatus, OrderStatus[]> = {
   AWAITING_PAYMENT: ["PAID", "PAYMENT_FAILED", "ABANDONED"],
   PAID: ["ACCEPTED", "REJECTED", "REFUNDED"],
   ACCEPTED: ["READY", "REJECTED", "REFUNDED"],
-  READY: ["COLLECTED", "REFUNDED"],
+  READY: ["COLLECTED", "EXPIRED", "REFUNDED"],
   COLLECTED: [],
+  EXPIRED: [],
   REJECTED: ["REFUNDED"],
   REFUNDED: [],
   PAYMENT_FAILED: ["PAID"],
@@ -18,6 +19,7 @@ export const ORDER_TRANSITIONS: Record<OrderStatus, OrderStatus[]> = {
 
 export const FINAL_ORDER_STATUSES: OrderStatus[] = [
   "COLLECTED",
+  "EXPIRED",
   "REFUNDED",
   "PAYMENT_FAILED",
   "ABANDONED",
@@ -81,6 +83,7 @@ export const ORDER_STATUS_LABELS: Record<OrderStatus, string> = {
   ACCEPTED: "Accepted",
   READY: "Ready for pickup",
   COLLECTED: "Collected",
+  EXPIRED: "Not collected",
   REJECTED: "Rejected",
   REFUNDED: "Refunded",
   PAYMENT_FAILED: "Payment failed",
