@@ -53,7 +53,12 @@ export async function GET() {
             payoutAccountNumber: true,
             payoutAccountName: true,
             splitReferenceCode: true,
-            menuItems: { orderBy: [{ sortOrder: "asc" }, { name: "asc" }] },
+            menuItems: {
+              orderBy: [{ sortOrder: "asc" }, { name: "asc" }],
+              include: {
+                modifiers: { orderBy: [{ sortOrder: "asc" }, { name: "asc" }] },
+              },
+            },
           },
         }),
         db.order.findMany({

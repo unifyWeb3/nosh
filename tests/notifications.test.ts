@@ -7,6 +7,7 @@ import {
   buildSmsLink,
   buildWhatsAppLink,
   normalizePhoneNumber,
+  pickupLabel,
 } from "@/lib/notification-copy";
 import {
   processPendingNotifications,
@@ -68,6 +69,45 @@ describe("notification copy and links", () => {
       "https://wa.me/2348012345678?text="
     );
     expect(buildSmsLink("08012345678", message)).toContain("sms:08012345678?&body=");
+  });
+
+  it("builds a branded HTML ticket with summary, code block, notes and CTA", () => {
+    const rich = buildNotificationCopy(
+      {
+        ...snapshot,
+        prepMinutes: 15,
+        subtotalKobo: 245_000,
+        platformFeeKobo: 5_000,
+        specialInstructions: "No pepper, protein packed separately.",
+        items: [
+          {
+            name: "Jollof rice & chicken",
+            quantity: 1,
+            priceKobo: 250_000,
+            modifiers: [{ name: "Extra protein", priceKobo: 70_000 }],
+          },
+        ],
+      },
+      "READY",
+      { appUrl: "https://nosh.example.com" }
+    );
+
+    expect(rich.subject).toBe("Ready for pickup · Mama Put Kitchen");
+    expect(rich.html).toContain("PICKUP CODE");
+    expect(rich.html).toContain("7KD9AM");
+    expect(rich.html).toContain("Extra protein (+₦700)");
+    expect(rich.html).toContain("No pepper, protein packed separately.");
+    expect(rich.html).toContain("View pickup code");
+    expect(rich.html).toContain("https://nosh.example.com/o/NOSH-MAMAPUT-TEST1234");
+    expect(rich.text).toContain("ORDER SUMMARY");
+    expect(rich.text).toContain("Platform fee: ₦50");
+    expect(rich.text).not.toContain("<script");
+  });
+
+  it("labels ASAP with the kitchen prep estimate, never a vague hour", () => {
+    expect(pickupLabel("ASAP", 15)).toContain("15 minutes");
+    expect(pickupLabel("ASAP", 15)).not.toContain("1 hour");
+    expect(pickupLabel("In 30 minutes", 15)).toBe("In 30 minutes");
   });
 
   it("builds event copy with tracking link and pickup code where relevant", () => {

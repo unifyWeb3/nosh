@@ -15,6 +15,7 @@ export interface OrderItemView {
   name: string;
   priceKobo: number;
   quantity: number;
+  modifiers: Array<{ modifierId: string; name: string; priceKobo: number }>;
 }
 
 export interface PublicOrderView {
@@ -29,6 +30,8 @@ export interface PublicOrderView {
     prepMinutes: number;
   };
   items: OrderItemView[];
+  specialInstructions: string | null;
+  rating: { stars: number; comment: string | null; createdAt: string } | null;
   customer: { name: string; phone: string; email: string };
   pickupSlot: string;
   pickupCode: string;
@@ -72,6 +75,7 @@ type OrderWithRelations = Order & {
   payment:
     | (Payment & { events: PaymentEvent[]; refunds: Refund[] })
     | null;
+  rating?: { stars: number; comment: string | null; createdAt: Date } | null;
 };
 
 export function toOrderItems(itemsJson: Prisma.JsonValue): OrderItemView[] {
@@ -86,7 +90,19 @@ export function toOrderItems(itemsJson: Prisma.JsonValue): OrderItemView[] {
       const priceKobo =
         typeof record.priceKobo === "number" ? record.priceKobo : 0;
       const quantity = typeof record.quantity === "number" ? record.quantity : 1;
-      return menuItemId ? { menuItemId, name, priceKobo, quantity } : null;
+      const modifiers = Array.isArray(record.modifiers)
+        ? record.modifiers.flatMap((entry) => {
+            if (!entry || typeof entry !== "object" || Array.isArray(entry)) return [];
+            const mod = entry as Record<string, unknown>;
+            const modifierId = typeof mod.modifierId === "string" ? mod.modifierId : "";
+            const modName = typeof mod.name === "string" ? mod.name : "";
+            const modPrice = typeof mod.priceKobo === "number" ? mod.priceKobo : 0;
+            return modifierId && modName
+              ? [{ modifierId, name: modName, priceKobo: modPrice }]
+              : [];
+          })
+        : [];
+      return menuItemId ? { menuItemId, name, priceKobo, quantity, modifiers } : null;
     })
     .filter((item): item is OrderItemView => item !== null);
 }
@@ -104,6 +120,14 @@ export function serializeOrder(order: OrderWithRelations): PublicOrderView {
       prepMinutes: order.vendor.prepMinutes,
     },
     items: toOrderItems(order.itemsJson),
+    specialInstructions: order.specialInstructions ?? null,
+    rating: order.rating
+      ? {
+          stars: order.rating.stars,
+          comment: order.rating.comment,
+          createdAt: order.rating.createdAt.toISOString(),
+        }
+      : null,
     customer: {
       name: order.customerName,
       phone: order.customerPhone,

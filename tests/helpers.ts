@@ -12,7 +12,7 @@ import { nairaToKobo } from "@/lib/money";
 
 export async function resetDb(): Promise<void> {
   await getDb().$executeRawUnsafe(
-    `TRUNCATE TABLE "Notification", "PaymentEvent", "Refund", "Payment", "Order", "Payout", "MenuItem", "Vendor", "WebhookEvent", "NovacLog", "Setting" RESTART IDENTITY CASCADE`
+    `TRUNCATE TABLE "Rating", "Notification", "PaymentEvent", "Refund", "Payment", "Order", "Payout", "MenuItemModifier", "MenuItem", "Vendor", "WebhookEvent", "NovacLog", "Setting" RESTART IDENTITY CASCADE`
   );
 }
 

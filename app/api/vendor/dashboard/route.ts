@@ -38,7 +38,7 @@ export async function GET() {
     const sameTimeYesterday = new Date(
       startOfYesterday.getTime() + (now.getTime() - startOfToday.getTime())
     );
-    const [orders, payouts, todayAgg, unpaidAgg, todayOrdersAgg, yesterdayAgg, acceptedToday] =
+    const [orders, payouts, todayAgg, unpaidAgg, todayOrdersAgg, yesterdayAgg, acceptedToday, ratingAgg] =
       await Promise.all([
         db.order.findMany({
           where: {
@@ -98,6 +98,11 @@ export async function GET() {
           select: { paidAt: true, acceptedAt: true },
           take: 300,
         }),
+        db.rating.aggregate({
+          where: { order: { vendorId: vendor.id } },
+          _avg: { stars: true },
+          _count: { _all: true },
+        }),
       ]);
 
     const todayTakingsKobo = todayAgg._sum.subtotalKobo ?? 0;
@@ -131,6 +136,10 @@ export async function GET() {
         averageAcceptSeconds: averageAcceptSeconds(acceptedToday),
         yesterdayTakingsKobo,
         takingsChangePct: percentChange(todayTakingsKobo, yesterdayTakingsKobo),
+        ratingAverage: ratingAgg._avg.stars
+          ? Math.round(ratingAgg._avg.stars * 10) / 10
+          : null,
+        ratingCount: ratingAgg._count._all,
       },
       orders: orders.map(serializeOrder),
       payouts: payouts.map((payout) => ({

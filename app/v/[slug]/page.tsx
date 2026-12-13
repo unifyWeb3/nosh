@@ -4,6 +4,7 @@ import { notFound } from "next/navigation";
 import { OrderBuilder } from "@/components/order-builder";
 import { getVendorWithMenu } from "@/lib/orders";
 import { getPlatformFeeKobo } from "@/lib/settings";
+import { getVendorRatingStats } from "@/lib/ratings";
 
 export const dynamic = "force-dynamic";
 
@@ -53,6 +54,10 @@ export default async function VendorPage(props: {
   if (!vendor) notFound();
 
   const platformFeeKobo = await getPlatformFeeKobo().catch(() => 5000);
+  const ratingStats = await getVendorRatingStats(vendor.id).catch(() => ({
+    average: null,
+    count: 0,
+  }));
   const available = vendor.menuItems.filter((item) => item.available);
 
   return (
@@ -81,6 +86,15 @@ export default async function VendorPage(props: {
           <p className="mt-2 text-sm text-ink/55">
             {vendor.location} · about {vendor.prepMinutes} min prep · pickup
             code at the counter
+            {ratingStats.count > 0 && ratingStats.average !== null ? (
+              <>
+                {" "}·{" "}
+                <span className="font-semibold text-forest">
+                  ★ {ratingStats.average.toFixed(1)}
+                </span>{" "}
+                ({ratingStats.count} rating{ratingStats.count === 1 ? "" : "s"})
+              </>
+            ) : null}
           </p>
         </div>
         <div className="rounded-2xl border border-ink/10 bg-white/60 px-4 py-3 text-xs leading-5 text-ink/55">
@@ -112,8 +126,16 @@ export default async function VendorPage(props: {
           id: item.id,
           name: item.name,
           description: item.description,
+          category: item.category,
+          imageUrl: item.imageUrl,
           priceKobo: item.priceKobo,
           available: item.available,
+          modifiers: item.modifiers.map((mod) => ({
+            id: mod.id,
+            name: mod.name,
+            priceKobo: mod.priceKobo,
+            available: mod.available,
+          })),
         }))}
         platformFeeKobo={platformFeeKobo}
       />

@@ -1,4 +1,4 @@
-import type { Prisma, Vendor, MenuItem } from "@prisma/client";
+import type { Prisma } from "@prisma/client";
 import { getDb } from "@/lib/db";
 import { getFeatureSplit, getAppUrl } from "@/lib/env";
 import { getPlatformFeeKobo } from "@/lib/settings";
@@ -14,13 +14,17 @@ import { applyPaymentStatus } from "@/lib/payments";
 export interface CartLineInput {
   menuItemId: string;
   quantity: number;
+  modifierIds?: string[];
 }
 
 export interface OrderItemSnapshot {
   menuItemId: string;
   name: string;
+  /** Unit price in kobo including selected modifiers. */
   priceKobo: number;
+  basePriceKobo: number;
   quantity: number;
+  modifiers: Array<{ modifierId: string; name: string; priceKobo: number }>;
 }
 
 export interface CreateOrderInput {
@@ -30,6 +34,7 @@ export interface CreateOrderInput {
   customerPhone: string;
   customerEmail: string;
   pickupSlot: string;
+  specialInstructions?: string | null;
 }
 
 export interface CreateOrderResult {
@@ -68,7 +73,13 @@ export async function createOrderWithCheckout(
   const db = getDb();
   const vendor = await db.vendor.findUnique({
     where: { slug: input.vendorSlug },
-    include: { menuItems: true },
+    include: {
+      menuItems: {
+        include: {
+          modifiers: { orderBy: [{ sortOrder: "asc" }, { name: "asc" }] },
+        },
+      },
+    },
   });
 
   if (!vendor) {
@@ -94,9 +105,7 @@ export async function createOrderWithCheckout(
     };
   }
 
-  const menuById = new Map<string, MenuItem>(
-    vendor.menuItems.map((item) => [item.id, item])
-  );
+  const menuById = new Map(vendor.menuItems.map((item) => [item.id, item]));
   const snapshots: OrderItemSnapshot[] = [];
   for (const line of input.items) {
     const item = menuById.get(line.menuItemId);
@@ -122,11 +131,38 @@ export async function createOrderWithCheckout(
         splitFellBack: false,
       };
     }
+    const modifierIds = [...new Set(line.modifierIds ?? [])];
+    const modifiersById = new Map(item.modifiers.map((mod) => [mod.id, mod]));
+    const selectedModifiers = [];
+    for (const modifierId of modifierIds) {
+      const modifier = modifiersById.get(modifierId);
+      if (!modifier || !modifier.available) {
+        return {
+          ok: false,
+          orderReference: null,
+          paymentRedirectUrl: null,
+          orderId: null,
+          error: `An option for ${item.name} is no longer available.`,
+          splitUsed: false,
+          splitFellBack: false,
+        };
+      }
+      selectedModifiers.push({
+        modifierId: modifier.id,
+        name: modifier.name,
+        priceKobo: modifier.priceKobo,
+      });
+    }
+    const unitPriceKobo =
+      item.priceKobo +
+      selectedModifiers.reduce((sum, mod) => sum + mod.priceKobo, 0);
     snapshots.push({
       menuItemId: item.id,
       name: item.name,
-      priceKobo: item.priceKobo,
+      priceKobo: unitPriceKobo,
+      basePriceKobo: item.priceKobo,
       quantity: line.quantity,
+      modifiers: selectedModifiers,
     });
   }
 
@@ -173,6 +209,7 @@ export async function createOrderWithCheckout(
             totalKobo,
             pickupCode: attemptCode,
             pickupSlot: input.pickupSlot,
+            specialInstructions: input.specialInstructions?.trim() || null,
             status: "AWAITING_PAYMENT",
           },
         });
@@ -312,14 +349,16 @@ export async function createOrderWithCheckout(
   };
 }
 
-export async function getVendorWithMenu(slug: string): Promise<
-  | (Vendor & { menuItems: MenuItem[] })
-  | null
-> {
+export async function getVendorWithMenu(slug: string) {
   return getDb().vendor.findUnique({
     where: { slug },
     include: {
-      menuItems: { orderBy: [{ sortOrder: "asc" }, { name: "asc" }] },
+      menuItems: {
+        include: {
+          modifiers: { orderBy: [{ sortOrder: "asc" }, { name: "asc" }] },
+        },
+        orderBy: [{ sortOrder: "asc" }, { name: "asc" }],
+      },
     },
   });
 }

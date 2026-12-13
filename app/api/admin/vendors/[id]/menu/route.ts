@@ -22,6 +22,8 @@ export async function POST(
         vendorId: id,
         name: body.name,
         description: body.description ?? null,
+        category: body.category,
+        imageUrl: body.imageUrl ?? null,
         priceKobo: body.priceKobo,
         available: body.available,
         sortOrder: body.sortOrder,

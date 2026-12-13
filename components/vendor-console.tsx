@@ -39,6 +39,8 @@ interface DashboardData {
     averageAcceptSeconds: number | null;
     yesterdayTakingsKobo: number;
     takingsChangePct: number | null;
+    ratingAverage: number | null;
+    ratingCount: number;
   };
   orders: OrderView[];
   payouts: Array<{
@@ -493,7 +495,19 @@ export function VendorConsole() {
         <div>
           <p className="eyebrow">Vendor console</p>
           <h1 className="mt-1 text-3xl text-forest">{data.vendor.name}</h1>
-          <p className="mt-1 text-sm text-ink/50">{data.vendor.location}</p>
+          <p className="mt-1 text-sm text-ink/50">
+            {data.vendor.location}
+            {data.stats.ratingCount > 0 && data.stats.ratingAverage !== null ? (
+              <>
+                {" "}·{" "}
+                <span className="font-semibold text-forest">
+                  ★ {data.stats.ratingAverage.toFixed(1)}
+                </span>{" "}
+                ({data.stats.ratingCount} rating
+                {data.stats.ratingCount === 1 ? "" : "s"})
+              </>
+            ) : null}
+          </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <span className="pill border-leaf/30 bg-leaf/10 text-forest">
@@ -954,13 +968,25 @@ function OrderColumn({
                 ) : null}
 
                 <ul className="mt-3 space-y-1 border-y border-dashed border-ink/10 py-2 text-xs">
-                  {order.items.map((item) => (
+                  {order.items.map((item, index) => (
                     <li
-                      key={`${item.menuItemId}-${item.name}`}
+                      key={`${item.menuItemId}-${item.name}-${index}`}
                       className="flex justify-between gap-3"
                     >
                       <span className="text-ink/70">
                         {item.quantity}× {item.name}
+                        {item.modifiers.length > 0 ? (
+                          <span className="block text-[11px] text-ink/45">
+                            +{" "}
+                            {item.modifiers
+                              .map((mod) =>
+                                mod.priceKobo > 0
+                                  ? `${mod.name} (+${formatNaira(mod.priceKobo)})`
+                                  : mod.name
+                              )
+                              .join(", ")}
+                          </span>
+                        ) : null}
                       </span>
                       <span className="font-mono text-[10px] text-ink/40">
                         {formatNaira(item.priceKobo * item.quantity)}
@@ -968,6 +994,13 @@ function OrderColumn({
                     </li>
                   ))}
                 </ul>
+
+                {order.specialInstructions ? (
+                  <p className="mt-2 rounded-lg border-l-4 border-gold/70 bg-gold/10 px-3 py-2 text-xs leading-5 text-[#7c5c1d]">
+                    <span className="font-semibold">Student note:</span> “
+                    {order.specialInstructions}”
+                  </p>
+                ) : null}
 
                 <div className="mt-2 flex items-center justify-between text-[11px] text-ink/45">
                   <span>Pickup {order.pickupSlot}</span>

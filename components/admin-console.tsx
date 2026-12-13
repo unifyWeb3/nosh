@@ -10,9 +10,17 @@ interface MenuItem {
   id: string;
   name: string;
   description: string | null;
+  category: string;
+  imageUrl: string | null;
   priceKobo: number;
   available: boolean;
   sortOrder: number;
+  modifiers: Array<{
+    id: string;
+    name: string;
+    priceKobo: number;
+    available: boolean;
+  }>;
 }
 
 interface AdminVendor {
@@ -736,7 +744,13 @@ function VendorCard({
   const [name, setName] = useState("");
   const [priceNaira, setPriceNaira] = useState("");
   const [description, setDescription] = useState("");
+  const [category, setCategory] = useState("Mains");
+  const [imageUrl, setImageUrl] = useState("");
   const [saving, setSaving] = useState(false);
+  const [modItemId, setModItemId] = useState<string | null>(null);
+  const [modName, setModName] = useState("");
+  const [modPrice, setModPrice] = useState("");
+  const [modSaving, setModSaving] = useState(false);
 
   async function addItem(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -748,6 +762,8 @@ function VendorCard({
         body: JSON.stringify({
           name,
           description: description || undefined,
+          category: category.trim() || "Mains",
+          imageUrl: imageUrl.trim() || undefined,
           priceKobo: nairaToKobo(Number(priceNaira)),
         }),
       });
@@ -762,11 +778,44 @@ function VendorCard({
       setName("");
       setPriceNaira("");
       setDescription("");
+      setImageUrl("");
       onMenuAdded(body.item?.name ?? "Item");
     } catch {
       onError("Network error while adding the item.");
     } finally {
       setSaving(false);
+    }
+  }
+
+  async function addModifier(event: React.FormEvent<HTMLFormElement>, item: MenuItem) {
+    event.preventDefault();
+    if (!modName.trim()) return;
+    setModSaving(true);
+    try {
+      const response = await fetch(`/api/admin/menu/${item.id}/modifiers`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          name: modName.trim(),
+          priceKobo: modPrice.trim() ? nairaToKobo(Number(modPrice)) : 0,
+        }),
+      });
+      const body = (await response.json().catch(() => ({}))) as {
+        error?: string;
+        modifier?: { name: string };
+      };
+      if (!response.ok) {
+        onError(body.error ?? "Could not add the option.");
+        return;
+      }
+      setModName("");
+      setModPrice("");
+      setModItemId(null);
+      onMenuAdded(`${body.modifier?.name ?? "Option"} added to ${item.name}`);
+    } catch {
+      onError("Network error while adding the option.");
+    } finally {
+      setModSaving(false);
     }
   }
 
@@ -807,24 +856,72 @@ function VendorCard({
           <li className="p-3 text-xs text-ink/40">No menu items.</li>
         ) : (
           vendor.menuItems.map((item) => (
-            <li key={item.id} className="flex items-center justify-between gap-3 p-3">
-              <div className="min-w-0">
-                <p className="truncate text-sm text-ink/80">{item.name}</p>
-                <p className="font-mono text-[11px] text-ink/45">
-                  {formatNaira(item.priceKobo)}
-                </p>
+            <li key={item.id} className="p-3">
+              <div className="flex items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <p className="truncate text-sm text-ink/80">{item.name}</p>
+                  <p className="font-mono text-[11px] text-ink/45">
+                    {formatNaira(item.priceKobo)} · {item.category}
+                    {item.modifiers.length > 0
+                      ? ` · ${item.modifiers.map((mod) => mod.name).join(", ")}`
+                      : ""}
+                  </p>
+                </div>
+                <div className="flex shrink-0 items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setModItemId(modItemId === item.id ? null : item.id)
+                    }
+                    className="btn-ghost btn-small"
+                  >
+                    + option
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onToggleItem(item)}
+                    className={
+                      item.available
+                        ? "pill border-leaf/30 bg-leaf/10 text-forest"
+                        : "pill border-clay/30 bg-clay/5 text-clay"
+                    }
+                  >
+                    {item.available ? "available" : "sold out"}
+                  </button>
+                </div>
               </div>
-              <button
-                type="button"
-                onClick={() => onToggleItem(item)}
-                className={
-                  item.available
-                    ? "pill border-leaf/30 bg-leaf/10 text-forest"
-                    : "pill border-clay/30 bg-clay/5 text-clay"
-                }
-              >
-                {item.available ? "available" : "sold out"}
-              </button>
+              {modItemId === item.id ? (
+                <form
+                  onSubmit={(event) => void addModifier(event, item)}
+                  className="mt-3 grid gap-2 sm:grid-cols-[1.4fr_0.8fr_auto]"
+                >
+                  <input
+                    className="field"
+                    value={modName}
+                    onChange={(event) => setModName(event.target.value)}
+                    placeholder="Option name (e.g. No pepper)"
+                    required
+                    minLength={2}
+                    maxLength={60}
+                  />
+                  <input
+                    className="field"
+                    value={modPrice}
+                    onChange={(event) =>
+                      setModPrice(event.target.value.replace(/[^\d.]/g, ""))
+                    }
+                    placeholder="Extra ₦ (blank = free)"
+                    inputMode="decimal"
+                  />
+                  <button
+                    type="submit"
+                    className="btn-primary"
+                    disabled={modSaving}
+                  >
+                    {modSaving ? "Adding…" : "Add option"}
+                  </button>
+                </form>
+              ) : null}
             </li>
           ))
         )}
@@ -857,6 +954,20 @@ function VendorCard({
           onChange={(event) => setDescription(event.target.value)}
           placeholder="Description (optional)"
           maxLength={200}
+        />
+        <input
+          className="field sm:col-span-2"
+          value={category}
+          onChange={(event) => setCategory(event.target.value)}
+          placeholder="Category (e.g. Rice dishes)"
+          maxLength={40}
+        />
+        <input
+          className="field"
+          value={imageUrl}
+          onChange={(event) => setImageUrl(event.target.value)}
+          placeholder="Photo URL (optional)"
+          inputMode="url"
         />
       </form>
     </div>

@@ -17,6 +17,7 @@ export const orderInclude = {
       refunds: { orderBy: { createdAt: "desc" } },
     },
   },
+  rating: true,
 } satisfies Prisma.OrderInclude;
 
 export async function getOrderByReference(reference: string) {

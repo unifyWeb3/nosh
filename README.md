@@ -42,26 +42,34 @@ Seeded kitchens: **Mama Put Kitchen** (`/v/mama-put`), **Suya Spot**
 (`/v/suya-spot`) and **Green Bowl** (`/v/green-bowl`).
 
 Each seeded kitchen has five items, six past collected orders and its payout
-account. Menus have a search box (name and description, sold-out dishes sink to
-the bottom). **Mama Put has one seeded settlement batch** covering two orders; it is
-labelled `SIMULATED` because no real transfer was made for demo data.
+account. Menus have search, category chips, per-item **Customize** options
+(extra protein, spice level) and a free-text “anything the kitchen should
+know?” preferences box at checkout. Items with a photo URL (admin-managed)
+show the photo; others show a designed tile. **Mama Put has one seeded
+settlement batch** covering two orders; it is labelled `SIMULATED` because no
+real transfer was made for demo data.
 
 ### Judge path
 
-1. Open `/v/mama-put`, add items, and submit the order form. The order is created
-   as `AWAITING_PAYMENT`; it is not visible to the kitchen.
+1. Open `/v/mama-put`, filter by category or search, tap **Customize** on a
+   dish (e.g. extra protein, no pepper), add a preference note and pick ASAP
+   (labelled with the kitchen’s prep estimate), then submit. The order is
+   created as `AWAITING_PAYMENT`; it is not visible to the kitchen.
 2. Complete the Novac checkout when keys are configured. You return to
    `/o/NOSH-...?source=redirect`, which runs Verify immediately.
 3. Confirm the order turns `PAID` only with a matching reference, amount and
    currency. The order page shows the Novac status, channel and verification
    time.
-4. Sign in at `/vendor` as Mama Put with `123456`. Accept, mark ready, and collect
-   with the student's six-character code. The console polls every five seconds,
+4. Sign in at `/vendor` as Mama Put with `123456`. The ticket shows modifiers
+   and the student’s preference note. Accept, mark ready, and collect with
+   the student's six-character code. The console polls every five seconds,
    chimes on a new paid order, and shows a live countdown that turns amber at
    5:00 and red at 2:00 before the automatic refund.
-5. Leave a paid order unaccepted for ten minutes to see the automatic reject and
+5. After collection, rate the order (1–5 stars) on its tracking page; the
+   average shows on the kitchen page and vendor console.
+6. Leave a paid order unaccepted for ten minutes to see the automatic reject and
    full refund.
-6. Sign in at `/admin` and open **Settlements** to run a payout batch. Vendors are
+7. Sign in at `/admin` and open **Settlements** to run a payout batch. Vendors are
    paid the subtotal of `COLLECTED`, not-yet-paid-out orders. The platform fee
    stays with Nosh. Test-mode refusals are recorded as `SIMULATED`.
 
@@ -159,9 +167,12 @@ provider failure never rolls back the order transition; failed rows retry
 lazily (order poll, admin overview, cron) up to three attempts. The admin
 console’s **Notification log** shows `SENT`, `FAILED` or `SIMULATED`.
 
-- **Email (first):** sent via [Resend](https://resend.com) when
+- **Email (first):** branded HTML ticket (summary table, money breakdown,
+  pickup-code block, CTA) sent via [Resend](https://resend.com) when
   `RESEND_API_KEY` and `NOTIFICATION_FROM_EMAIL` are set (free tier is enough
-  for launch). Until then rows are stored as `SIMULATED` for audit.
+  for launch; without a verified domain Resend’s test sender only delivers
+  to the account owner’s email). Until a provider is set, rows are stored as
+  `SIMULATED` for audit.
 - **WhatsApp:** automated sending uses the WhatsApp Cloud API when
   `WHATSAPP_ACCESS_TOKEN` + `WHATSAPP_PHONE_NUMBER_ID` are set. Independently
   of any key, the order page offers a free `wa.me` link with the update

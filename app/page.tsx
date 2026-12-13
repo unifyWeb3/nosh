@@ -13,7 +13,14 @@ interface VendorCard {
   location: string;
   isOpen: boolean;
   prepMinutes: number;
-  menuItems: Array<{ id: string; name: string; priceKobo: number; available: boolean }>;
+  menuItems: Array<{
+    id: string;
+    name: string;
+    category: string;
+    imageUrl: string | null;
+    priceKobo: number;
+    available: boolean;
+  }>;
 }
 
 async function loadVendors(): Promise<{ vendors: VendorCard[]; error: string | null }> {
@@ -222,8 +229,22 @@ export default async function HomePage() {
                     <li className="text-ink/45">Menu is being updated.</li>
                   ) : (
                     vendor.menuItems.map((item) => (
-                      <li key={item.id} className="flex justify-between gap-4">
-                        <span className="truncate text-ink/75">{item.name}</span>
+                      <li key={item.id} className="flex items-center justify-between gap-4">
+                        <span className="flex min-w-0 items-center gap-2">
+                          {item.imageUrl ? (
+                            // eslint-disable-next-line @next/next/no-img-element
+                            <img
+                              src={item.imageUrl}
+                              alt=""
+                              className="h-8 w-8 shrink-0 rounded-lg object-cover"
+                              loading="lazy"
+                            />
+                          ) : null}
+                          <span className="truncate text-ink/75">{item.name}</span>
+                          <span className="hidden shrink-0 text-[10px] font-semibold uppercase tracking-wide text-ink/35 sm:inline">
+                            {item.category}
+                          </span>
+                        </span>
                         <span className="shrink-0 font-mono text-xs text-ink/55">
                           {formatNaira(item.priceKobo)}
                         </span>

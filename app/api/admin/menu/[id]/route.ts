@@ -24,6 +24,8 @@ export async function PATCH(
         ...(body.description !== undefined
           ? { description: body.description }
           : {}),
+        ...(body.category !== undefined ? { category: body.category } : {}),
+        ...(body.imageUrl !== undefined ? { imageUrl: body.imageUrl } : {}),
         ...(body.priceKobo !== undefined ? { priceKobo: body.priceKobo } : {}),
         ...(body.available !== undefined ? { available: body.available } : {}),
         ...(body.sortOrder !== undefined ? { sortOrder: body.sortOrder } : {}),

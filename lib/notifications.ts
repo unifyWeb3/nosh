@@ -49,28 +49,25 @@ export interface NotificationProvider {
   sendSms(input: { to: string; body: string }): Promise<NotificationSendResult>;
 }
 
-function escapeHtml(value: string): string {
-  return value
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;")
-    .replaceAll('"', "&quot;");
-}
-
-function buildEmailHtml(subject: string, text: string): string {
+function fallbackEmailHtml(subject: string, text: string): string {
+  const escape = (value: string) =>
+    value
+      .replaceAll("&", "&amp;")
+      .replaceAll("<", "&lt;")
+      .replaceAll(">", "&gt;");
   const paragraphs = text
     .split(/\n{2,}/)
     .map((chunk) => chunk.trim())
     .filter(Boolean)
     .map(
       (chunk) =>
-        `<p style="margin:0 0 14px;line-height:1.6">${escapeHtml(chunk).replace(
+        `<p style="margin:0 0 14px;line-height:1.6">${escape(chunk).replace(
           /\n/g,
           "<br>"
         )}</p>`
     )
     .join("");
-  return `<!doctype html><html><body style="font-family:system-ui,sans-serif;color:#17231b;max-width:560px;margin:24px auto;padding:0 16px"><h1 style="font-size:20px;margin:0 0 16px">${escapeHtml(
+  return `<!doctype html><html><body style="font-family:system-ui,sans-serif;color:#17231b;max-width:560px;margin:24px auto;padding:0 16px"><h1 style="font-size:20px;margin:0 0 16px">${escape(
     subject
   )}</h1>${paragraphs}</body></html>`;
 }
@@ -271,7 +268,7 @@ async function processRows(
           to: row.recipient,
           subject: row.subject ?? "Nosh order update",
           text: row.body,
-          html: buildEmailHtml(row.subject ?? "Nosh order update", row.body),
+          html: row.htmlBody ?? fallbackEmailHtml(row.subject ?? "Nosh order update", row.body),
         });
       } else if (row.channel === "WHATSAPP") {
         result = await provider.sendWhatsApp({
@@ -360,7 +357,7 @@ export async function queueOrderNotification(
   const db = getDb();
   const order = await db.order.findUnique({
     where: { id: orderId },
-    include: { vendor: { select: { name: true } } },
+    include: { vendor: { select: { name: true, prepMinutes: true } } },
   });
   if (!order) return [];
 
@@ -374,9 +371,15 @@ export async function queueOrderNotification(
     pickupCode: order.pickupCode,
     pickupSlot: order.pickupSlot,
     totalKobo: order.totalKobo,
+    subtotalKobo: order.subtotalKobo,
+    platformFeeKobo: order.platformFeeKobo,
+    prepMinutes: order.vendor.prepMinutes,
+    specialInstructions: order.specialInstructions,
     items: toOrderItems(order.itemsJson).map((item) => ({
       name: item.name,
       quantity: item.quantity,
+      priceKobo: item.priceKobo,
+      modifiers: item.modifiers,
     })),
     rejectionReason: order.rejectionReason,
   };
@@ -403,6 +406,7 @@ export async function queueOrderNotification(
         recipient,
         subject: channel === "EMAIL" ? copy.subject : null,
         body: copy.text,
+        htmlBody: channel === "EMAIL" ? copy.html : null,
         dedupeKey: `${order.id}:${event}:${channel}`,
       },
       update: {},

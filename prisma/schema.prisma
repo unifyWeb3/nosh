@@ -112,12 +112,15 @@ model MenuItem {
   vendor      Vendor   @relation(fields: [vendorId], references: [id], onDelete: Cascade)
   name        String
   description String?
+  category    String    @default("Mains")
   priceKobo   Int
-  available   Boolean  @default(true)
+  available   Boolean   @default(true)
   imageUrl    String?
-  sortOrder   Int      @default(0)
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
+  sortOrder   Int       @default(0)
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  modifiers MenuItemModifier[]
 
   @@index([vendorId, available])
 }
@@ -136,6 +139,7 @@ model Order {
   totalKobo        Int
   pickupCode       String
   pickupSlot       String
+  specialInstructions String?
   status           OrderStatus @default(AWAITING_PAYMENT)
   rejectionReason  String?
   splitSettled     Boolean     @default(false)
@@ -152,6 +156,7 @@ model Order {
 
   payment Payment?
   notifications Notification[]
+  rating Rating?
 
   @@unique([vendorId, pickupCode])
   @@index([vendorId, status, createdAt])
@@ -272,6 +277,7 @@ model Notification {
   recipient         String
   subject           String?
   body              String
+  htmlBody          String?
   status            NotificationStatus  @default(PENDING)
   provider          String?
   providerMessageId String?
@@ -284,4 +290,28 @@ model Notification {
 
   @@index([status, createdAt])
   @@index([orderId, createdAt])
+}
+
+model MenuItemModifier {
+  id        String   @id @default(cuid())
+  menuItemId String
+  menuItem  MenuItem @relation(fields: [menuItemId], references: [id], onDelete: Cascade)
+  name      String
+  priceKobo Int      @default(0)
+  available Boolean  @default(true)
+  sortOrder Int      @default(0)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([menuItemId, available])
+}
+
+model Rating {
+  id        String   @id @default(cuid())
+  orderId   String   @unique
+  order     Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  stars     Int
+  comment   String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 }

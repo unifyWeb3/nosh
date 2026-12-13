@@ -19,6 +19,7 @@ export const orderCreateSchema = z.object({
       z.object({
         menuItemId: z.string().trim().min(1),
         quantity: z.number().int().min(1).max(20),
+        modifierIds: z.array(z.string().trim().min(1)).max(6).default([]),
       })
     )
     .min(1)
@@ -27,6 +28,17 @@ export const orderCreateSchema = z.object({
   customerPhone: phoneSchema,
   customerEmail: z.string().trim().email().max(140),
   pickupSlot: z.string().trim().min(2).max(40),
+  specialInstructions: z.string().trim().max(240).optional(),
+});
+
+export const ratingSchema = z.object({
+  stars: z.number().int().min(1).max(5),
+  comment: z.string().trim().max(280).optional(),
+});
+
+export const modifierCreateSchema = z.object({
+  name: z.string().trim().min(2).max(60),
+  priceKobo: z.number().int().min(0).max(10_000_000).default(0),
 });
 
 export const adminLoginSchema = z.object({
@@ -77,6 +89,7 @@ export const vendorCreateSchema = z.object({
       z.object({
         name: z.string().trim().min(2).max(80),
         description: z.string().trim().max(200).optional(),
+        category: z.string().trim().min(1).max(40).optional(),
         priceKobo: z.number().int().min(100).max(10_000_000),
       })
     )
@@ -98,6 +111,8 @@ export const vendorUpdateSchema = z.object({
 export const menuCreateSchema = z.object({
   name: z.string().trim().min(2).max(80),
   description: z.string().trim().max(200).optional(),
+  category: z.string().trim().min(1).max(40).default("Mains"),
+  imageUrl: z.string().trim().url().max(500).nullable().optional(),
   priceKobo: z.number().int().min(100).max(10_000_000),
   available: z.boolean().default(true),
   sortOrder: z.number().int().min(0).max(1000).default(0),
@@ -106,6 +121,8 @@ export const menuCreateSchema = z.object({
 export const menuUpdateSchema = z.object({
   name: z.string().trim().min(2).max(80).optional(),
   description: z.string().trim().max(200).nullable().optional(),
+  category: z.string().trim().min(1).max(40).optional(),
+  imageUrl: z.string().trim().url().max(500).nullable().optional(),
   priceKobo: z.number().int().min(100).max(10_000_000).optional(),
   available: z.boolean().optional(),
   sortOrder: z.number().int().min(0).max(1000).optional(),

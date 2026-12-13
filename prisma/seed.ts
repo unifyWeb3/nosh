@@ -18,7 +18,9 @@ const DEMO_PIN = "123456";
 interface SeedItem {
   name: string;
   description: string;
+  category: string;
   priceKobo: number;
+  modifiers?: Array<{ name: string; priceKobo: number }>;
 }
 
 interface SeedVendor {
@@ -47,26 +49,45 @@ const VENDORS: SeedVendor[] = [
       {
         name: "Jollof rice & chicken",
         description: "Smoky party jollof, grilled chicken, fried plantain.",
+        category: "Rice dishes",
         priceKobo: 230_000,
+        modifiers: [
+          { name: "Extra protein", priceKobo: 70_000 },
+          { name: "Extra plantain", priceKobo: 30_000 },
+          { name: "No pepper", priceKobo: 0 },
+        ],
       },
       {
         name: "Fried rice & turkey",
         description: "Vegetable fried rice with peppered turkey.",
+        category: "Rice dishes",
         priceKobo: 280_000,
+        modifiers: [
+          { name: "Extra protein", priceKobo: 70_000 },
+          { name: "No pepper", priceKobo: 0 },
+        ],
       },
       {
         name: "Beans & plantain",
         description: "Ewa agoyin with soft plantain and pepper sauce.",
+        category: "Mains",
         priceKobo: 120_000,
+        modifiers: [
+          { name: "Extra plantain", priceKobo: 30_000 },
+          { name: "No pepper", priceKobo: 0 },
+        ],
       },
       {
         name: "Egusi & pounded yam",
         description: "Melon soup with stockfish, served with pounded yam.",
+        category: "Swallows & soups",
         priceKobo: 200_000,
+        modifiers: [{ name: "No pepper", priceKobo: 0 }],
       },
       {
         name: "Chapman",
         description: "Chilled campus Chapman with cucumber and orange.",
+        category: "Drinks",
         priceKobo: 70_000,
       },
     ],
@@ -84,26 +105,35 @@ const VENDORS: SeedVendor[] = [
       {
         name: "Beef suya wrap",
         description: "Yaji-spiced beef, onions and tomato in a warm wrap.",
+        category: "Suya & wraps",
         priceKobo: 180_000,
+        modifiers: [{ name: "Extra pepper", priceKobo: 0 }],
       },
       {
         name: "Chicken suya",
         description: "Charcoal-grilled chicken skewers with extra yaji.",
+        category: "Suya & wraps",
         priceKobo: 200_000,
+        modifiers: [{ name: "Extra pepper", priceKobo: 0 }],
       },
       {
         name: "Asun",
         description: "Peppered goat meat, smoky and hot.",
+        category: "Suya & wraps",
         priceKobo: 250_000,
+        modifiers: [{ name: "Extra pepper", priceKobo: 0 }],
       },
       {
         name: "Masa & suya",
         description: "Fermented rice cakes with beef suya.",
+        category: "Suya & wraps",
         priceKobo: 150_000,
+        modifiers: [{ name: "Extra pepper", priceKobo: 0 }],
       },
       {
         name: "Zobo",
         description: "Hibiscus cooler with ginger and pineapple.",
+        category: "Drinks",
         priceKobo: 50_000,
       },
     ],
@@ -121,26 +151,32 @@ const VENDORS: SeedVendor[] = [
       {
         name: "Chicken salad bowl",
         description: "Grilled chicken, greens, avocado and sesame dressing.",
+        category: "Bowls & salads",
         priceKobo: 220_000,
+        modifiers: [{ name: "Extra chicken", priceKobo: 70_000 }],
       },
       {
         name: "Beans & corn bowl",
         description: "Honey beans, sweetcorn, tomato and herbs.",
+        category: "Bowls & salads",
         priceKobo: 130_000,
       },
       {
         name: "Grilled fish & veggies",
         description: "Croaker fillet with seasonal vegetables.",
+        category: "Mains",
         priceKobo: 260_000,
       },
       {
         name: "Banana smoothie",
         description: "Banana, yoghurt and a touch of honey.",
+        category: "Drinks",
         priceKobo: 90_000,
       },
       {
         name: "Fruit cup",
         description: "Pineapple, watermelon and pawpaw.",
+        category: "Bowls & salads",
         priceKobo: 60_000,
       },
     ],
@@ -219,18 +255,25 @@ async function main(): Promise<void> {
     await prisma.menuItem.deleteMany({ where: { vendorId: vendor.id } });
     const menuItems = [];
     for (const [index, item] of seed.items.entries()) {
-      menuItems.push(
-        await prisma.menuItem.create({
-          data: {
-            vendorId: vendor.id,
-            name: item.name,
-            description: item.description,
-            priceKobo: item.priceKobo,
-            sortOrder: index,
-            available: true,
+      const created = await prisma.menuItem.create({
+        data: {
+          vendorId: vendor.id,
+          name: item.name,
+          description: item.description,
+          category: item.category,
+          priceKobo: item.priceKobo,
+          sortOrder: index,
+          available: true,
+          modifiers: {
+            create: (item.modifiers ?? []).map((mod, modIndex) => ({
+              name: mod.name,
+              priceKobo: mod.priceKobo,
+              sortOrder: modIndex,
+            })),
           },
-        })
-      );
+        },
+      });
+      menuItems.push(created);
     }
 
     vendors.push({ vendor, menuItems });
@@ -298,7 +341,7 @@ async function main(): Promise<void> {
           platformFeeKobo,
           totalKobo,
           pickupCode,
-          pickupSlot: orderIndex % 2 === 0 ? "ASAP" : "Within 30 minutes",
+          pickupSlot: orderIndex % 2 === 0 ? "ASAP" : "In 30 minutes",
           status: "COLLECTED",
           paidAt: new Date(createdAt.getTime() + 2 * 60 * 1000),
           acceptedAt: new Date(createdAt.getTime() + 5 * 60 * 1000),
@@ -345,6 +388,21 @@ async function main(): Promise<void> {
         subtotalKobo,
         reference,
       });
+
+      // A few demo ratings so vendor averages have something honest to show.
+      if (orderIndex < 3) {
+        await prisma.rating.create({
+          data: {
+            orderId: order.id,
+            stars: [5, 4, 5][orderIndex],
+            comment:
+              orderIndex === 1
+                ? "Good food, ready on time."
+                : "Exactly as ordered. Will reorder.",
+            createdAt: new Date(collectedAt.getTime() + 30 * 60 * 1000),
+          },
+        });
+      }
     }
     console.log(`  ${seed.name}: 6 collected orders`);
   }

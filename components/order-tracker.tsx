@@ -8,6 +8,7 @@ import {
   buildOrderUpdateMessage,
   buildSmsLink,
   buildWhatsAppLink,
+  pickupLabel,
 } from "@/lib/notification-copy";
 import { formatDateTimeLagos, formatTimeLagos } from "@/lib/time";
 
@@ -27,7 +28,10 @@ export interface OrderView {
     name: string;
     priceKobo: number;
     quantity: number;
+    modifiers: Array<{ modifierId: string; name: string; priceKobo: number }>;
   }>;
+  specialInstructions: string | null;
+  rating: { stars: number; comment: string | null; createdAt: string } | null;
   customer: { name: string; phone: string; email: string };
   pickupSlot: string;
   pickupCode: string;
@@ -153,6 +157,10 @@ export function OrderTracker({
   const [lastChecked, setLastChecked] = useState<Date>(new Date());
   const [refreshing, setRefreshing] = useState(false);
   const [appOrigin, setAppOrigin] = useState("");
+  const [ratingStars, setRatingStars] = useState(0);
+  const [ratingComment, setRatingComment] = useState("");
+  const [ratingError, setRatingError] = useState<string | null>(null);
+  const [ratingSubmitting, setRatingSubmitting] = useState(false);
   const inFlight = useRef(false);
 
   useEffect(() => {
@@ -223,7 +231,7 @@ export function OrderTracker({
                 {order.vendor.name}
               </h1>
               <p className="mt-1 text-sm text-ink/50">
-                {order.vendor.location} · pickup {order.pickupSlot}
+                {order.vendor.location} · {pickupLabel(order.pickupSlot, order.vendor.prepMinutes)}
               </p>
             </div>
             <span className={`pill ${status.tone}`}>{status.label}</span>
@@ -332,9 +340,9 @@ export function OrderTracker({
         <div className="ticket p-6">
           <h2 className="text-lg text-forest">Your order</h2>
           <ul className="mt-4 space-y-2 border-b border-dashed border-ink/15 pb-4 text-sm">
-            {order.items.map((item) => (
+            {order.items.map((item, index) => (
               <li
-                key={`${item.menuItemId}-${item.name}`}
+                key={`${item.menuItemId}-${item.name}-${index}`}
                 className="flex justify-between gap-3"
               >
                 <span className="text-ink/75">
@@ -342,6 +350,18 @@ export function OrderTracker({
                   <span className="ml-1.5 font-mono text-xs text-ink/45">
                     ×{item.quantity}
                   </span>
+                  {item.modifiers.length > 0 ? (
+                    <span className="block text-xs text-ink/45">
+                      +{" "}
+                      {item.modifiers
+                        .map((mod) =>
+                          mod.priceKobo > 0
+                            ? `${mod.name} (+${formatNaira(mod.priceKobo)})`
+                            : mod.name
+                        )
+                        .join(", ")}
+                    </span>
+                  ) : null}
                 </span>
                 <span className="font-mono text-xs text-ink/60">
                   {formatNaira(item.priceKobo * item.quantity)}
@@ -365,10 +385,105 @@ export function OrderTracker({
               <dd className="font-mono text-sm">{formatNaira(order.totalKobo)}</dd>
             </div>
           </dl>
+          {order.specialInstructions ? (
+            <p className="mt-4 rounded-lg border-l-4 border-gold/60 bg-gold/10 px-3 py-2 text-xs leading-5 text-ink/65">
+              <span className="font-semibold text-ink/80">Your note to the kitchen:</span>{" "}
+              “{order.specialInstructions}”
+            </p>
+          ) : null}
           <p className="mt-4 text-[11px] leading-5 text-ink/40">
             {order.customer.name} · {order.customer.phone}
           </p>
         </div>
+
+        {order.status === "COLLECTED" ? (
+          <div className="card p-5">
+            <p className="eyebrow">How was it?</p>
+            {order.rating ? (
+              <div className="mt-2">
+                <p className="text-lg text-gold" aria-label={`${order.rating.stars} out of 5 stars`}>
+                  {"★".repeat(order.rating.stars)}
+                  <span className="text-ink/20">{"★".repeat(5 - order.rating.stars)}</span>
+                </p>
+                {order.rating.comment ? (
+                  <p className="mt-2 text-sm leading-6 text-ink/65">“{order.rating.comment}”</p>
+                ) : null}
+                <p className="mt-1 text-[11px] text-ink/40">Thanks — this helps other students pick well.</p>
+              </div>
+            ) : (
+              <form
+                className="mt-3 space-y-3"
+                onSubmit={async (event) => {
+                  event.preventDefault();
+                  if (ratingStars === 0 || ratingSubmitting) return;
+                  setRatingSubmitting(true);
+                  setRatingError(null);
+                  try {
+                    const response = await fetch(
+                      `/api/orders/${encodeURIComponent(order.reference)}/rating`,
+                      {
+                        method: "POST",
+                        headers: { "Content-Type": "application/json" },
+                        body: JSON.stringify({
+                          stars: ratingStars,
+                          comment: ratingComment.trim() || undefined,
+                        }),
+                      }
+                    );
+                    const data = (await response.json().catch(() => ({}))) as {
+                      error?: string;
+                    };
+                    if (!response.ok) {
+                      setRatingError(data.error ?? "Could not save your rating.");
+                      return;
+                    }
+                    await refresh();
+                  } catch {
+                    setRatingError("Network error. Try again.");
+                  } finally {
+                    setRatingSubmitting(false);
+                  }
+                }}
+              >
+                <div className="flex items-center gap-1" role="radiogroup" aria-label="Star rating">
+                  {[1, 2, 3, 4, 5].map((stars) => (
+                    <button
+                      key={stars}
+                      type="button"
+                      role="radio"
+                      aria-checked={ratingStars === stars}
+                      aria-label={`${stars} star${stars === 1 ? "" : "s"}`}
+                      onClick={() => setRatingStars(stars)}
+                      className={`text-3xl leading-none transition ${
+                        stars <= ratingStars ? "text-gold" : "text-ink/20 hover:text-gold/70"
+                      }`}
+                    >
+                      ★
+                    </button>
+                  ))}
+                </div>
+                <textarea
+                  className="field min-h-[64px] resize-y"
+                  value={ratingComment}
+                  onChange={(event) => setRatingComment(event.target.value.slice(0, 280))}
+                  placeholder="Anything the kitchen should know? (optional)"
+                  maxLength={280}
+                  aria-label="Rating comment (optional)"
+                />
+                {ratingError ? (
+                  <p className="text-xs text-clay">{ratingError}</p>
+                ) : null}
+                <button
+                  type="submit"
+                  className="btn-primary btn-small"
+                  disabled={ratingSubmitting || ratingStars === 0}
+                >
+                  {ratingSubmitting ? "Saving…" : "Send rating"}
+                </button>
+              </form>
+            )}
+          </div>
+        ) : null}
 
         {paid ? (
           <div className="card p-5">

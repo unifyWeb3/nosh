@@ -4,13 +4,24 @@ import { useMemo, useState } from "react";
 import Link from "next/link";
 import { formatNaira } from "@/lib/money";
 import { rememberOrder } from "@/lib/my-orders";
+import { formatTimeLagos } from "@/lib/time";
+
+export interface BuilderModifier {
+  id: string;
+  name: string;
+  priceKobo: number;
+  available: boolean;
+}
 
 export interface BuilderItem {
   id: string;
   name: string;
   description: string | null;
+  category: string;
+  imageUrl: string | null;
   priceKobo: number;
   available: boolean;
+  modifiers: BuilderModifier[];
 }
 
 interface OrderBuilderProps {
@@ -24,67 +35,159 @@ interface OrderBuilderProps {
   platformFeeKobo: number;
 }
 
-const PICKUP_SLOTS = [
-  "ASAP",
-  "Within 15 minutes",
-  "Within 30 minutes",
-  "Within 1 hour",
-];
+type PickupChoice = "ASAP" | "30" | "60" | "later";
+
+const PICKUP_SLOT_BY_CHOICE: Record<PickupChoice, string> = {
+  ASAP: "ASAP",
+  "30": "In 30 minutes",
+  "60": "In 1 hour",
+  later: "Later today",
+};
+
+interface CartLineState {
+  menuItemId: string;
+  quantity: number;
+  modifierIds: string[];
+}
+
+interface TrayLine extends CartLineState {
+  key: string;
+  item: BuilderItem;
+  unitPriceKobo: number;
+  modifierText: string;
+}
+
+function lineKey(menuItemId: string, modifierIds: string[]): string {
+  return `${menuItemId}:${[...modifierIds].sort().join(",")}`;
+}
+
+function unitPriceKobo(item: BuilderItem, modifierIds: string[]): number {
+  const mods = item.modifiers.filter((mod) => modifierIds.includes(mod.id));
+  return item.priceKobo + mods.reduce((sum, mod) => sum + mod.priceKobo, 0);
+}
 
 export function OrderBuilder({ vendor, items, platformFeeKobo }: OrderBuilderProps) {
-  const [cart, setCart] = useState<Record<string, number>>({});
+  const [cart, setCart] = useState<Record<string, CartLineState>>({});
   const [query, setQuery] = useState("");
+  const [category, setCategory] = useState("All");
+  const [customizingId, setCustomizingId] = useState<string | null>(null);
+  const [pendingModifiers, setPendingModifiers] = useState<Record<string, string[]>>({});
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("");
   const [email, setEmail] = useState("");
-  const [pickupSlot, setPickupSlot] = useState(PICKUP_SLOTS[0]);
+  const [pickupChoice, setPickupChoice] = useState<PickupChoice>("ASAP");
+  const [specialInstructions, setSpecialInstructions] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [failedReference, setFailedReference] = useState<string | null>(null);
 
-  const lines = useMemo(
+  const itemById = useMemo(
+    () => new Map(items.map((item) => [item.id, item])),
+    [items]
+  );
+
+  const categories = useMemo(() => {
+    const seen: string[] = [];
+    for (const item of items) {
+      if (!seen.includes(item.category)) seen.push(item.category);
+    }
+    return ["All", ...seen];
+  }, [items]);
+
+  const lines: TrayLine[] = useMemo(
     () =>
-      items
-        .filter((item) => (cart[item.id] ?? 0) > 0)
-        .map((item) => ({ ...item, quantity: cart[item.id] })),
-    [cart, items]
+      Object.entries(cart)
+        .map(([key, line]) => {
+          const item = itemById.get(line.menuItemId);
+          if (!item) return null;
+          const mods = item.modifiers.filter((mod) =>
+            line.modifierIds.includes(mod.id)
+          );
+          return {
+            ...line,
+            key,
+            item,
+            unitPriceKobo: unitPriceKobo(item, line.modifierIds),
+            modifierText: mods
+              .map((mod) =>
+                mod.priceKobo > 0
+                  ? `${mod.name} (+${formatNaira(mod.priceKobo)})`
+                  : mod.name
+              )
+              .join(", "),
+          } satisfies TrayLine;
+        })
+        .filter((line): line is TrayLine => line !== null),
+    [cart, itemById]
   );
 
   const visibleItems = useMemo(() => {
     const needle = query.trim().toLowerCase();
-    const matches = needle
-      ? items.filter(
-          (item) =>
-            item.name.toLowerCase().includes(needle) ||
-            (item.description ?? "").toLowerCase().includes(needle)
-        )
-      : items;
-    // Available dishes first; the sort is stable so the kitchen's own order
-    // survives inside each group.
+    const matches = items.filter((item) => {
+      if (category !== "All" && item.category !== category) return false;
+      if (!needle) return true;
+      return (
+        item.name.toLowerCase().includes(needle) ||
+        (item.description ?? "").toLowerCase().includes(needle) ||
+        item.category.toLowerCase().includes(needle)
+      );
+    });
     return [...matches].sort(
       (a, b) => Number(b.available) - Number(a.available)
     );
-  }, [items, query]);
+  }, [items, query, category]);
 
   const subtotalKobo = lines.reduce(
-    (sum, line) => sum + line.priceKobo * line.quantity,
+    (sum, line) => sum + line.unitPriceKobo * line.quantity,
     0
   );
   const totalKobo = subtotalKobo + platformFeeKobo;
   const itemCount = lines.reduce((sum, line) => sum + line.quantity, 0);
 
-  function add(id: string) {
+  const pickupSlot = PICKUP_SLOT_BY_CHOICE[pickupChoice];
+  const etaMinutes =
+    pickupChoice === "ASAP"
+      ? vendor.prepMinutes
+      : pickupChoice === "30"
+        ? 30
+        : pickupChoice === "60"
+          ? 60
+          : null;
+  const etaLabel =
+    etaMinutes !== null
+      ? `~${formatTimeLagos(new Date(Date.now() + etaMinutes * 60_000))}`
+      : null;
+
+  function changeLine(menuItemId: string, modifierIds: string[], delta: number) {
     setError(null);
-    setCart((current) => ({ ...current, [id]: Math.min(20, (current[id] ?? 0) + 1) }));
+    const key = lineKey(menuItemId, modifierIds);
+    setCart((current) => {
+      const existing = current[key];
+      const nextQty = Math.min(
+        20,
+        Math.max(0, (existing?.quantity ?? 0) + delta)
+      );
+      const next = { ...current };
+      if (nextQty <= 0) delete next[key];
+      else
+        next[key] = {
+          menuItemId,
+          quantity: nextQty,
+          modifierIds: [...modifierIds],
+        };
+      return next;
+    });
   }
 
-  function remove(id: string) {
-    setCart((current) => {
-      const next = { ...current };
-      const value = (next[id] ?? 0) - 1;
-      if (value <= 0) delete next[id];
-      else next[id] = value;
-      return next;
+  function togglePendingModifier(itemId: string, modifierId: string) {
+    setPendingModifiers((current) => {
+      const selected = current[itemId] ?? [];
+      return {
+        ...current,
+        [itemId]: selected.includes(modifierId)
+          ? selected.filter((id) => id !== modifierId)
+          : [...selected, modifierId],
+      };
     });
   }
 
@@ -111,13 +214,15 @@ export function OrderBuilder({ vendor, items, platformFeeKobo }: OrderBuilderPro
         body: JSON.stringify({
           vendorSlug: vendor.slug,
           items: lines.map((line) => ({
-            menuItemId: line.id,
+            menuItemId: line.menuItemId,
             quantity: line.quantity,
+            modifierIds: line.modifierIds,
           })),
           customerName: name,
           customerPhone: phone,
           customerEmail: email,
           pickupSlot,
+          specialInstructions: specialInstructions.trim() || undefined,
         }),
       });
       const data = (await response.json().catch(() => ({}))) as {
@@ -152,6 +257,29 @@ export function OrderBuilder({ vendor, items, platformFeeKobo }: OrderBuilderPro
     }
   }
 
+  const pickupOptions: Array<{
+    value: PickupChoice;
+    title: string;
+    hint: string;
+  }> = [
+    {
+      value: "ASAP",
+      title: "ASAP",
+      hint: `Ready in ~${vendor.prepMinutes} min${etaLabel && pickupChoice === "ASAP" ? ` · ${etaLabel}` : ""}`,
+    },
+    {
+      value: "30",
+      title: "In 30 min",
+      hint: pickupChoice === "30" && etaLabel ? `Around ${etaLabel}` : "A short wait",
+    },
+    {
+      value: "60",
+      title: "In 1 hour",
+      hint: pickupChoice === "60" && etaLabel ? `Around ${etaLabel}` : "On your schedule",
+    },
+    { value: "later", title: "Later today", hint: "You choose at the counter" },
+  ];
+
   return (
     <div className="mt-8 grid gap-8 lg:grid-cols-[1.5fr_1fr] lg:items-start">
       <section aria-labelledby="menu-heading">
@@ -161,7 +289,8 @@ export function OrderBuilder({ vendor, items, platformFeeKobo }: OrderBuilderPro
               Menu
             </h2>
             <p className="mt-1 text-xs text-ink/45">
-              {items.filter((item) => item.available).length} available
+              {items.filter((item) => item.available).length} available · tap
+              Customize for extra protein, spice level and packing preferences.
             </p>
           </div>
           <div className="w-full sm:w-56">
@@ -180,6 +309,25 @@ export function OrderBuilder({ vendor, items, platformFeeKobo }: OrderBuilderPro
           </div>
         </div>
 
+        <div className="mt-4 flex flex-wrap gap-2" role="tablist" aria-label="Menu categories">
+          {categories.map((cat) => (
+            <button
+              key={cat}
+              type="button"
+              role="tab"
+              aria-selected={category === cat}
+              onClick={() => setCategory(cat)}
+              className={
+                category === cat
+                  ? "pill border-forest bg-forest text-paper"
+                  : "pill border-ink/15 bg-white/70 text-ink/60 hover:border-forest/40 hover:text-forest"
+              }
+            >
+              {cat}
+            </button>
+          ))}
+        </div>
+
         <ul className="mt-4 divide-y divide-ink/10 rounded-2xl border border-ink/10 bg-white/60">
           {items.length === 0 ? (
             <li className="p-6 text-sm text-ink/55">
@@ -187,10 +335,13 @@ export function OrderBuilder({ vendor, items, platformFeeKobo }: OrderBuilderPro
             </li>
           ) : visibleItems.length === 0 ? (
             <li className="p-6 text-sm text-ink/55">
-              No dishes match “{query.trim()}”.{" "}
+              No dishes match your filters.{" "}
               <button
                 type="button"
-                onClick={() => setQuery("")}
+                onClick={() => {
+                  setQuery("");
+                  setCategory("All");
+                }}
                 className="font-semibold text-forest underline"
               >
                 Clear search
@@ -198,63 +349,156 @@ export function OrderBuilder({ vendor, items, platformFeeKobo }: OrderBuilderPro
             </li>
           ) : (
             visibleItems.map((item) => {
-              const quantity = cart[item.id] ?? 0;
+              const defaultKey = lineKey(item.id, []);
+              const defaultQty = cart[defaultKey]?.quantity ?? 0;
+              const itemLineCount = lines
+                .filter((line) => line.menuItemId === item.id)
+                .reduce((sum, line) => sum + line.quantity, 0);
+              const pending = pendingModifiers[item.id] ?? [];
+              const isCustomizing = customizingId === item.id;
               return (
-                <li
-                  key={item.id}
-                  className="flex flex-wrap items-center justify-between gap-4 p-5"
-                >
-                  <div className="min-w-0 flex-1">
-                    <div className="flex items-center gap-2">
-                      <p className="font-semibold text-ink">{item.name}</p>
-                      {!item.available ? (
-                        <span className="pill border-ink/15 bg-ink/5 text-ink/45">
-                          Sold out
-                        </span>
-                      ) : null}
+                <li key={item.id} className="p-5">
+                  <div className="flex flex-wrap items-center justify-between gap-4">
+                    <div className="flex min-w-0 flex-1 items-start gap-4">
+                      {item.imageUrl ? (
+                        // Kitchen-supplied photo URL (admin-managed).
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img
+                          src={item.imageUrl}
+                          alt={item.name}
+                          className="h-16 w-16 shrink-0 rounded-xl object-cover"
+                          loading="lazy"
+                        />
+                      ) : (
+                        <div className="flex h-16 w-16 shrink-0 flex-col items-center justify-center rounded-xl bg-sand text-forest" aria-hidden="true">
+                          <span className="font-display text-lg leading-none">
+                            {item.name.slice(0, 1)}
+                          </span>
+                          <span className="mt-1 px-1 text-center text-[9px] font-semibold uppercase tracking-wide text-ink/50">
+                            {item.category}
+                          </span>
+                        </div>
+                      )}
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <p className="font-semibold text-ink">{item.name}</p>
+                          {!item.available ? (
+                            <span className="pill border-ink/15 bg-ink/5 text-ink/45">
+                              Sold out
+                            </span>
+                          ) : null}
+                        </div>
+                        {item.description ? (
+                          <p className="mt-1 max-w-md text-xs leading-5 text-ink/50">
+                            {item.description}
+                          </p>
+                        ) : null}
+                        <p className="mt-2 font-mono text-sm text-forest">
+                          {formatNaira(item.priceKobo)}
+                        </p>
+                      </div>
                     </div>
-                    {item.description ? (
-                      <p className="mt-1 max-w-md text-xs leading-5 text-ink/50">
-                        {item.description}
-                      </p>
+
+                    {item.available ? (
+                      <div className="flex items-center gap-2">
+                        {item.modifiers.filter((mod) => mod.available).length > 0 ? (
+                          <button
+                            type="button"
+                            className="btn-ghost btn-small"
+                            aria-expanded={isCustomizing}
+                            onClick={() =>
+                              setCustomizingId(isCustomizing ? null : item.id)
+                            }
+                          >
+                            Customize
+                          </button>
+                        ) : null}
+                        {defaultQty > 0 ? (
+                          <div className="flex items-center gap-2 rounded-full border border-forest/25 bg-white px-1.5 py-1">
+                            <button
+                              type="button"
+                              onClick={() => changeLine(item.id, [], -1)}
+                              className="h-7 w-7 rounded-full text-lg leading-none text-forest hover:bg-forest/10"
+                              aria-label={`Remove one ${item.name}`}
+                            >
+                              −
+                            </button>
+                            <span className="w-5 text-center font-mono text-sm">
+                              {defaultQty}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => changeLine(item.id, [], 1)}
+                              className="h-7 w-7 rounded-full text-lg leading-none text-forest hover:bg-forest/10"
+                              aria-label={`Add another ${item.name}`}
+                            >
+                              +
+                            </button>
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => changeLine(item.id, [], 1)}
+                            className="btn-ghost btn-small"
+                          >
+                            Add
+                            {itemLineCount > 0 ? ` (${itemLineCount})` : ""}
+                          </button>
+                        )}
+                      </div>
                     ) : null}
-                    <p className="mt-2 font-mono text-sm text-forest">
-                      {formatNaira(item.priceKobo)}
-                    </p>
                   </div>
 
-                  {item.available ? (
-                    quantity > 0 ? (
-                      <div className="flex items-center gap-2 rounded-full border border-forest/25 bg-white px-1.5 py-1">
+                  {isCustomizing && item.available ? (
+                    <div className="mt-4 rounded-xl border border-gold/30 bg-gold/5 p-4">
+                      <p className="text-xs font-semibold uppercase tracking-[0.12em] text-ink/50">
+                        Make it yours — {item.name}
+                      </p>
+                      <div className="mt-3 grid gap-2 sm:grid-cols-2">
+                        {item.modifiers
+                          .filter((mod) => mod.available)
+                          .map((mod) => (
+                            <label
+                              key={mod.id}
+                              className="flex cursor-pointer items-center justify-between gap-3 rounded-lg border border-ink/10 bg-white px-3 py-2 text-sm"
+                            >
+                              <span className="flex items-center gap-2">
+                                <input
+                                  type="checkbox"
+                                  checked={pending.includes(mod.id)}
+                                  onChange={() =>
+                                    togglePendingModifier(item.id, mod.id)
+                                  }
+                                />
+                                {mod.name}
+                              </span>
+                              <span className="font-mono text-xs text-ink/50">
+                                {mod.priceKobo > 0
+                                  ? `+${formatNaira(mod.priceKobo)}`
+                                  : "Free"}
+                              </span>
+                            </label>
+                          ))}
+                      </div>
+                      <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
+                        <p className="text-xs text-ink/50">
+                          Unit price:{" "}
+                          <span className="font-mono font-semibold text-forest">
+                            {formatNaira(unitPriceKobo(item, pending))}
+                          </span>
+                        </p>
                         <button
                           type="button"
-                          onClick={() => remove(item.id)}
-                          className="h-7 w-7 rounded-full text-lg leading-none text-forest hover:bg-forest/10"
-                          aria-label={`Remove one ${item.name}`}
+                          className="btn-primary btn-small"
+                          onClick={() => {
+                            changeLine(item.id, pending, 1);
+                            setCustomizingId(null);
+                          }}
                         >
-                          −
-                        </button>
-                        <span className="w-5 text-center font-mono text-sm">
-                          {quantity}
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() => add(item.id)}
-                          className="h-7 w-7 rounded-full text-lg leading-none text-forest hover:bg-forest/10"
-                          aria-label={`Add another ${item.name}`}
-                        >
-                          +
+                          Add customized item
                         </button>
                       </div>
-                    ) : (
-                      <button
-                        type="button"
-                        onClick={() => add(item.id)}
-                        className="btn-ghost btn-small"
-                      >
-                        Add
-                      </button>
-                    )
+                    </div>
                   ) : null}
                 </li>
               );
@@ -266,7 +510,9 @@ export function OrderBuilder({ vendor, items, platformFeeKobo }: OrderBuilderPro
       <aside className="card sticky top-24 p-6">
         <div className="flex items-center justify-between">
           <h2 className="text-xl text-forest">Your tray</h2>
-          <span className="text-xs text-ink/45">{itemCount} item{itemCount === 1 ? "" : "s"}</span>
+          <span className="text-xs text-ink/45">
+            {itemCount} item{itemCount === 1 ? "" : "s"}
+          </span>
         </div>
 
         {lines.length === 0 ? (
@@ -274,17 +520,42 @@ export function OrderBuilder({ vendor, items, platformFeeKobo }: OrderBuilderPro
             Nothing here yet. Add something from the menu.
           </p>
         ) : (
-          <ul className="mt-4 space-y-2">
+          <ul className="mt-4 space-y-3">
             {lines.map((line) => (
-              <li key={line.id} className="flex items-start justify-between gap-3 text-sm">
-                <span className="text-ink/75">
-                  {line.name}
-                  <span className="ml-1.5 font-mono text-xs text-ink/45">
-                    ×{line.quantity}
-                  </span>
-                </span>
+              <li key={line.key} className="flex items-start justify-between gap-3 text-sm">
+                <div className="min-w-0">
+                  <p className="text-ink/75">
+                    {line.item.name}
+                    {line.modifierText ? (
+                      <span className="block text-xs text-ink/45">
+                        + {line.modifierText}
+                      </span>
+                    ) : null}
+                  </p>
+                  <div className="mt-1 flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => changeLine(line.menuItemId, line.modifierIds, -1)}
+                      className="flex h-6 w-6 items-center justify-center rounded-full border border-ink/15 text-forest hover:bg-forest/10"
+                      aria-label={`Remove one ${line.item.name}`}
+                    >
+                      −
+                    </button>
+                    <span className="w-5 text-center font-mono text-xs">
+                      {line.quantity}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => changeLine(line.menuItemId, line.modifierIds, 1)}
+                      className="flex h-6 w-6 items-center justify-center rounded-full border border-ink/15 text-forest hover:bg-forest/10"
+                      aria-label={`Add another ${line.item.name}`}
+                    >
+                      +
+                    </button>
+                  </div>
+                </div>
                 <span className="shrink-0 font-mono text-xs text-ink/60">
-                  {formatNaira(line.priceKobo * line.quantity)}
+                  {formatNaira(line.unitPriceKobo * line.quantity)}
                 </span>
               </li>
             ))}
@@ -306,6 +577,15 @@ export function OrderBuilder({ vendor, items, platformFeeKobo }: OrderBuilderPro
           </div>
         </dl>
 
+        <div className="mt-4 rounded-xl bg-forest/5 p-3 text-[11px] leading-5 text-ink/60">
+          <p className="font-semibold text-ink/75">Before you pay</p>
+          <ul className="mt-1 list-disc space-y-0.5 pl-4">
+            <li>The kitchen has 10 minutes to accept — otherwise you’re refunded in full automatically.</li>
+            <li>Ready food is kept warm for about 30 minutes.</li>
+            <li>Your pickup code works once, at the counter.</li>
+          </ul>
+        </div>
+
         <form onSubmit={submit} className="mt-5 space-y-3">
           <div>
             <label className="label" htmlFor="customer-name">
@@ -323,43 +603,64 @@ export function OrderBuilder({ vendor, items, platformFeeKobo }: OrderBuilderPro
               maxLength={80}
             />
           </div>
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className="label" htmlFor="customer-phone">
-                Phone
-              </label>
-              <input
-                id="customer-phone"
-                className="field"
-                value={phone}
-                onChange={(event) => setPhone(event.target.value)}
-                placeholder="08012345678"
-                inputMode="tel"
-                autoComplete="tel"
-                required
-              />
-            </div>
-            <div>
-              <label className="label" htmlFor="pickup-slot">
-                Pickup
-              </label>
-              <select
-                id="pickup-slot"
-                className="field"
-                value={pickupSlot}
-                onChange={(event) => setPickupSlot(event.target.value)}
-              >
-                {PICKUP_SLOTS.map((slot) => (
-                  <option key={slot} value={slot}>
-                    {slot}
-                  </option>
-                ))}
-              </select>
-            </div>
+          <div>
+            <label className="label" htmlFor="customer-phone">
+              Phone
+            </label>
+            <input
+              id="customer-phone"
+              className="field"
+              value={phone}
+              onChange={(event) => setPhone(event.target.value)}
+              placeholder="08012345678"
+              inputMode="tel"
+              autoComplete="tel"
+              required
+            />
           </div>
+
+          <fieldset>
+            <legend className="label">When do you want it?</legend>
+            <div className="grid grid-cols-2 gap-2">
+              {pickupOptions.map((option) => (
+                <label
+                  key={option.value}
+                  className={`cursor-pointer rounded-xl border px-3 py-2.5 text-left transition ${
+                    pickupChoice === option.value
+                      ? "border-forest bg-forest text-paper"
+                      : "border-ink/15 bg-white/70 text-ink/70 hover:border-forest/40"
+                  }`}
+                >
+                  <input
+                    type="radio"
+                    name="pickup"
+                    className="sr-only"
+                    checked={pickupChoice === option.value}
+                    onChange={() => setPickupChoice(option.value)}
+                  />
+                  <span className="block text-sm font-semibold">{option.title}</span>
+                  <span
+                    className={`mt-0.5 block text-[11px] ${
+                      pickupChoice === option.value ? "text-paper/70" : "text-ink/45"
+                    }`}
+                  >
+                    {option.hint}
+                  </span>
+                </label>
+              ))}
+            </div>
+            <p className="mt-1.5 text-[11px] leading-4 text-ink/40">
+              {pickupChoice === "ASAP"
+                ? `ASAP means we fire your order as soon as payment is verified — usually ready in about ${vendor.prepMinutes} minutes.`
+                : etaLabel
+                  ? `Estimated ready around ${etaLabel}. The kitchen still confirms within 10 minutes of payment.`
+                  : "Tell the counter your code when you arrive — we'll keep it warm for about 30 minutes after it's marked ready."}
+            </p>
+          </fieldset>
+
           <div>
             <label className="label" htmlFor="customer-email">
-              Email
+              Email (for order updates)
             </label>
             <input
               id="customer-email"
@@ -371,6 +672,25 @@ export function OrderBuilder({ vendor, items, platformFeeKobo }: OrderBuilderPro
               autoComplete="email"
               required
             />
+          </div>
+
+          <div>
+            <label className="label" htmlFor="special-instructions">
+              Anything the kitchen should know?
+            </label>
+            <textarea
+              id="special-instructions"
+              className="field min-h-[72px] resize-y"
+              value={specialInstructions}
+              onChange={(event) =>
+                setSpecialInstructions(event.target.value.slice(0, 240))
+              }
+              placeholder="e.g. No pepper please. Pack the protein separately."
+              maxLength={240}
+            />
+            <p className="mt-1 text-right text-[11px] text-ink/35">
+              {specialInstructions.length}/240
+            </p>
           </div>
 
           {error ? (
