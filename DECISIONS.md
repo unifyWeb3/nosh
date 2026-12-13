@@ -68,6 +68,7 @@ document or exercised in the test suite; everything else is a stated assumption.
 | 43 | The vendor console shows a live acceptance countdown per paid order, a top “oldest ticket” banner, and audible escalation at 5:00 and 2:00 remaining. The backend still owns the hard 10-minute rule; the UI only mirrors `AUTO_REJECT_AFTER_MS`. | The live test order auto-refunded because nobody saw it in time. A static “accept within 10 min” label was not enough; the countdown turns the deadline into an operational cue without changing refund policy. Thresholds live in `lib/order-policy.ts` so client and server cannot drift. |
 | 44 | Vendor insights show **paid orders today**, average order value, average payment-to-accept time, and collected-today vs the **same elapsed window yesterday**. | Chowdeck’s vendor home leads with orders/revenue/average order and settlement state. Nosh already had raw numbers; surfacing them makes slow acceptance visible before it becomes refunds. Comparing the same elapsed window avoids the “today is behind” false alarm in the morning. |
 | 45 | Menu search is client-side, case-insensitive, matches name and description, and moves sold-out dishes below available ones. | A campus menu is small enough that client filtering is instant and needs no API or index. Sold-out items stay visible (students know the dish exists) but do not block the orderable list. Photos and stored categories are deferred until kitchens supply real images. |
+| 46 | Order notifications use a database outbox (`Notification` rows, deduped by order + event + channel) with provider-neutral dispatch. Email goes through Resend when `RESEND_API_KEY` + `NOTIFICATION_FROM_EMAIL` are set; WhatsApp Cloud API and Termii SMS are optional env-gated channels. Without a provider the row is stored as `SIMULATED`, never silently dropped. | Email first because Resend has a free tier and needs only a sender/API key. WhatsApp/SMS APIs that actually deliver in Nigeria require an account and (for SMS) credit, so they are wired but not faked: the tracking page always offers free `wa.me` and `sms:` deep links with a prefilled order update. Dispatch is lazy (transition, order poll, admin overview, cron) because the free deployment has no always-on worker; failures retry up to 3 attempts and never fail the underlying order transition. |
 
 ## Live Novac test-mode responses (2026-12-11)
 
@@ -317,8 +318,9 @@ therefore stays the default and only flow; the conditional
    on `NOSH-MAMAPUT-CF3361A4` (auto-reject refund ₦2,350, Novac
    `successful`, Nosh initially stuck `PENDING` until this reconciliation
    shipped in `e40765c`).
-7. **No migrations.** The project uses `prisma db push`; production should adopt
-   migrations before schema changes matter.
+7. **Migrations are adopted incrementally.** Recent schema changes ship as
+   Prisma migrations and the production build runs `prisma migrate deploy`;
+   older local databases may still have been created with `db push`.
 
 ## Git checkpoints
 

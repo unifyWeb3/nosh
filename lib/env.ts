@@ -123,6 +123,62 @@ export function getCronSecret(): string | null {
   return optional("CRON_SECRET") ?? null;
 }
 
+export function getFeatureNotifications(): boolean {
+  return (optional("FEATURE_NOTIFICATIONS") ?? "true") === "true";
+}
+
+export function getNotificationFromEmail(): string | null {
+  return optional("NOTIFICATION_FROM_EMAIL") ?? null;
+}
+
+export function getResendApiKey(): string | null {
+  return optional("RESEND_API_KEY") ?? null;
+}
+
+export function emailProviderConfigured(): boolean {
+  return Boolean(getResendApiKey() && getNotificationFromEmail());
+}
+
+export function getWhatsAppAccessToken(): string | null {
+  return optional("WHATSAPP_ACCESS_TOKEN") ?? null;
+}
+
+export function getWhatsAppPhoneNumberId(): string | null {
+  return optional("WHATSAPP_PHONE_NUMBER_ID") ?? null;
+}
+
+export function getWhatsAppApiVersion(): string {
+  return optional("WHATSAPP_API_VERSION") ?? "v21.0";
+}
+
+export function whatsappProviderConfigured(): boolean {
+  return Boolean(getWhatsAppAccessToken() && getWhatsAppPhoneNumberId());
+}
+
+export function getTermiiApiKey(): string | null {
+  return optional("TERMII_API_KEY") ?? null;
+}
+
+export function getTermiiSenderId(): string | null {
+  return optional("TERMII_SENDER_ID") ?? null;
+}
+
+export function smsProviderConfigured(): boolean {
+  return Boolean(getTermiiApiKey() && getTermiiSenderId());
+}
+
+export function notificationChannelsConfigured(): {
+  email: boolean;
+  whatsapp: boolean;
+  sms: boolean;
+} {
+  return {
+    email: emailProviderConfigured(),
+    whatsapp: whatsappProviderConfigured(),
+    sms: smsProviderConfigured(),
+  };
+}
+
 /** Lists every env var the app reads, for /api/health. */
 export function envPresence(): Record<string, boolean> {
   return {
@@ -132,5 +188,11 @@ export function envPresence(): Record<string, boolean> {
     NOVAC_PUBLIC_KEY: Boolean(optional("NOVAC_PUBLIC_KEY")),
     NOVAC_SECRET_KEY: Boolean(optional("NOVAC_SECRET_KEY")),
     NEXT_PUBLIC_APP_URL: Boolean(optional("NEXT_PUBLIC_APP_URL")),
+    RESEND_API_KEY: Boolean(optional("RESEND_API_KEY")),
+    NOTIFICATION_FROM_EMAIL: Boolean(optional("NOTIFICATION_FROM_EMAIL")),
+    WHATSAPP_ACCESS_TOKEN: Boolean(optional("WHATSAPP_ACCESS_TOKEN")),
+    WHATSAPP_PHONE_NUMBER_ID: Boolean(optional("WHATSAPP_PHONE_NUMBER_ID")),
+    TERMII_API_KEY: Boolean(optional("TERMII_API_KEY")),
+    TERMII_SENDER_ID: Boolean(optional("TERMII_SENDER_ID")),
   };
 }

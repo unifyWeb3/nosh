@@ -4,6 +4,7 @@ import { getNovacMode } from "@/lib/env";
 import { newRefundReference } from "@/lib/ids";
 import { novacGateway, type NovacGateway } from "@/lib/novac";
 import { applyPaymentStatus } from "@/lib/payments";
+import { queueAndDispatchOrderNotification } from "@/lib/notifications";
 
 export type RefundSource = "VENDOR" | "ADMIN" | "AUTO";
 
@@ -66,15 +67,34 @@ async function reconcilePendingRefundRow(
     return "SUCCESSFUL";
   }
   if (result.status === "FAILED") {
+    const failureReason =
+      result.error ?? "Novac reports this refund as failed.";
     await db.refund.update({
       where: { id: refund.id },
       data: {
         status: "FAILED",
-        failureReason:
-          result.error ?? "Novac reports this refund as failed.",
+        failureReason,
       },
     });
+    const paymentOrder = await db.payment.findUnique({
+      where: { id: payment.id },
+      select: { orderId: true },
+    });
+    if (paymentOrder) {
+      await queueAndDispatchOrderNotification(paymentOrder.orderId, "REJECTED", {
+        reason: failureReason,
+      });
+    }
     return "FAILED";
+  }
+  const paymentOrder = await db.payment.findUnique({
+    where: { id: payment.id },
+    select: { orderId: true },
+  });
+  if (paymentOrder) {
+    await queueAndDispatchOrderNotification(paymentOrder.orderId, "REJECTED", {
+      reason: "Novac accepted the refund and it is still processing.",
+    });
   }
   return "PENDING";
 }
@@ -340,6 +360,7 @@ export async function refundOrder(
   }
 
   if (providerPending) {
+    await queueAndDispatchOrderNotification(order.id, "REJECTED", { reason });
     return {
       ok: false,
       refundId: refund.id,
@@ -393,6 +414,9 @@ export async function refundOrder(
   await db.refund.update({
     where: { id: refund.id },
     data: { status: "FAILED", failureReason },
+  });
+  await queueAndDispatchOrderNotification(order.id, "REJECTED", {
+    reason: failureReason,
   });
   return {
     ok: false,

@@ -4,6 +4,11 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { formatNaira } from "@/lib/money";
 import { rememberOrder } from "@/lib/my-orders";
+import {
+  buildOrderUpdateMessage,
+  buildSmsLink,
+  buildWhatsAppLink,
+} from "@/lib/notification-copy";
 import { formatDateTimeLagos, formatTimeLagos } from "@/lib/time";
 
 export interface OrderView {
@@ -147,7 +152,12 @@ export function OrderTracker({
   ]);
   const [lastChecked, setLastChecked] = useState<Date>(new Date());
   const [refreshing, setRefreshing] = useState(false);
+  const [appOrigin, setAppOrigin] = useState("");
   const inFlight = useRef(false);
+
+  useEffect(() => {
+    setAppOrigin(window.location.origin);
+  }, []);
 
   const refresh = useCallback(async () => {
     if (inFlight.current) return;
@@ -188,6 +198,19 @@ export function OrderTracker({
     blurb: "",
   };
   const paid = Boolean(order.paidAt);
+  const updateMessage = buildOrderUpdateMessage(
+    {
+      reference: order.reference,
+      status: order.status,
+      vendorName: order.vendor.name,
+      customerName: order.customer.name,
+      pickupCode: order.pickupCode,
+      pickupSlot: order.pickupSlot,
+      totalKobo: order.totalKobo,
+      items: order.items,
+    },
+    appOrigin
+  );
 
   return (
     <div className="grid gap-8 lg:grid-cols-[1.35fr_1fr] lg:items-start">
@@ -346,6 +369,35 @@ export function OrderTracker({
             {order.customer.name} · {order.customer.phone}
           </p>
         </div>
+
+        {paid ? (
+          <div className="card p-5">
+            <p className="eyebrow">Updates without this page</p>
+            <p className="mt-2 text-xs leading-5 text-ink/55">
+              Open a prefilled WhatsApp or SMS message to your own number, or
+              keep this page open. Email updates are sent to{" "}
+              <span className="font-medium text-ink/75">{order.customer.email}</span>{" "}
+              for paid, accepted, ready and refund events when the mail provider
+              is configured.
+            </p>
+            <div className="mt-3 flex flex-wrap gap-2">
+              <a
+                className="btn-primary btn-small no-underline"
+                href={buildWhatsAppLink(order.customer.phone, updateMessage)}
+                target="_blank"
+                rel="noreferrer"
+              >
+                WhatsApp
+              </a>
+              <a
+                className="btn-ghost btn-small no-underline"
+                href={buildSmsLink(order.customer.phone, updateMessage)}
+              >
+                SMS
+              </a>
+            </div>
+          </div>
+        ) : null}
 
         {order.payment ? (
           <div className="card p-5 text-xs leading-5 text-ink/55">

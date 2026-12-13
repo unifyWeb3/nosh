@@ -14,6 +14,7 @@ import {
   type VerifyResult,
 } from "@/lib/novac";
 import type { EventSource } from "@prisma/client";
+import { queueAndDispatchOrderNotification } from "@/lib/notifications";
 
 const FINAL: PaymentStatus[] = [
   "SUCCESSFUL",
@@ -111,7 +112,12 @@ export async function applyPaymentStatus(
   } = {}
 ): Promise<{ changed: boolean; status: PaymentStatus | null }> {
   const now = options.now ?? new Date();
-  return getDb().$transaction(async (tx) => {
+  const rawReason =
+    options.raw && typeof options.raw === "object" && "reason" in options.raw &&
+    typeof (options.raw as { reason?: unknown }).reason === "string"
+      ? ((options.raw as { reason: string }).reason)
+      : undefined;
+  const result = await getDb().$transaction(async (tx) => {
     await lockPayment(tx, paymentId);
     const payment = await tx.payment.findUnique({ where: { id: paymentId } });
     if (!payment) return { changed: false, status: null };
@@ -153,6 +159,29 @@ export async function applyPaymentStatus(
     await syncOrderFromPaymentInTx(tx, payment.orderId, toStatus, now);
     return { changed: true, status: updated.status };
   });
+
+  if (result.changed) {
+    const event =
+      toStatus === "SUCCESSFUL"
+        ? "PAID"
+        : toStatus === "FAILED"
+          ? "PAYMENT_FAILED"
+          : toStatus === "REFUNDED"
+            ? "REFUNDED"
+            : null;
+    if (event) {
+      const payment = await getDb().payment.findUnique({
+        where: { id: paymentId },
+        select: { orderId: true },
+      });
+      if (payment) {
+        await queueAndDispatchOrderNotification(payment.orderId, event, {
+          reason: rawReason,
+        });
+      }
+    }
+  }
+  return result;
 }
 
 async function recordVerifyOutcome(
@@ -396,6 +425,18 @@ export async function syncPaymentFromNovac(
       reason: null,
     };
   });
+
+  if (result.changed) {
+    const event =
+      verifiedStatus === "SUCCESSFUL"
+        ? "PAID"
+        : verifiedStatus === "FAILED"
+          ? "PAYMENT_FAILED"
+          : null;
+    if (event) {
+      await queueAndDispatchOrderNotification(payment.orderId, event);
+    }
+  }
 
   return {
     paymentId: payment.id,

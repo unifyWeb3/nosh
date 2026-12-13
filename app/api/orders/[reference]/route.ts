@@ -5,6 +5,7 @@ import { orderTimeline, serializeOrder } from "@/lib/order-view";
 import { getOrderByReference } from "@/lib/order-queries";
 import { isCheckoutRedirectReturn, syncPaymentForOrderPoll } from "@/lib/payments";
 import { syncPendingRefunds } from "@/lib/refunds";
+import { dispatchNotificationsForOrder } from "@/lib/notifications";
 
 export const dynamic = "force-dynamic";
 
@@ -70,6 +71,10 @@ export async function GET(
     if (!order) {
       return NextResponse.json({ error: "Order not found." }, { status: 404 });
     }
+
+    await dispatchNotificationsForOrder(order.id).catch((error) => {
+      console.error("[orders] notification dispatch failed", error);
+    });
 
     const view = serializeOrder(order);
     return NextResponse.json({

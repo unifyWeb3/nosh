@@ -52,6 +52,20 @@ interface WebhookRow {
   result: string | null;
 }
 
+interface NotificationRow {
+  id: string;
+  reference: string;
+  channel: string;
+  event: string;
+  recipient: string;
+  status: string;
+  provider: string | null;
+  error: string | null;
+  attempts: number;
+  createdAt: string;
+  sentAt: string | null;
+}
+
 interface Overview {
   stats: {
     paidOrdersToday: number;
@@ -66,6 +80,7 @@ interface Overview {
   payouts: PayoutRow[];
   platformFee: { kobo: number; label: string; source: string };
   webhooks: WebhookRow[];
+  notifications: NotificationRow[];
 }
 
 interface Bank {
@@ -534,6 +549,91 @@ export function AdminConsole() {
                           >
                             {webhook.ipAllowed ? "yes" : "no"}
                           </span>
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <div>
+            <div className="flex items-end justify-between gap-4">
+              <h2 className="text-xl text-forest">Notification log</h2>
+              <p className="text-xs text-ink/45">
+                Last 15 · newest first · SIMULATED means no provider key is configured yet
+              </p>
+            </div>
+            <div className="table-wrap mt-3 bg-white/60">
+              <table className="data-table">
+                <thead>
+                  <tr>
+                    <th>Queued</th>
+                    <th>Order</th>
+                    <th>Channel / event</th>
+                    <th>Status</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {(data.notifications ?? []).length === 0 ? (
+                    <tr>
+                      <td colSpan={4} className="text-ink/45">
+                        No order notifications yet. Paid, accepted, ready and
+                        refunded events will appear here.
+                      </td>
+                    </tr>
+                  ) : (
+                    (data.notifications ?? []).map((notification) => (
+                      <tr key={notification.id}>
+                        <td className="text-xs">
+                          {formatDateTimeLagos(notification.createdAt)}
+                          {notification.sentAt ? (
+                            <p className="mt-1 text-[10px] text-ink/40">
+                              sent {formatDateTimeLagos(notification.sentAt)}
+                            </p>
+                          ) : null}
+                        </td>
+                        <td>
+                          <Link
+                            href={`/o/${notification.reference}`}
+                            className="font-mono text-xs text-forest"
+                          >
+                            {notification.reference}
+                          </Link>
+                          <p className="mt-1 text-[11px] text-ink/40">
+                            {notification.recipient}
+                          </p>
+                        </td>
+                        <td className="text-xs">
+                          {notification.channel.toLowerCase()} ·{" "}
+                          {notification.event.toLowerCase()}
+                          {notification.provider ? (
+                            <p className="mt-1 text-[10px] text-ink/40">
+                              {notification.provider} · attempt{" "}
+                              {notification.attempts}
+                            </p>
+                          ) : null}
+                        </td>
+                        <td>
+                          <span
+                            className={
+                              notification.status === "SENT"
+                                ? "pill border-leaf/30 bg-leaf/10 text-forest"
+                                : notification.status === "SIMULATED"
+                                  ? "pill border-gold/40 bg-gold/10 text-[#7c5c1d]"
+                                  : notification.status === "FAILED"
+                                    ? "pill border-clay/30 bg-clay/5 text-clay"
+                                    : "pill border-ink/15 bg-ink/5 text-ink/55"
+                            }
+                          >
+                            {notification.status.toLowerCase()}
+                          </span>
+                          {notification.error ? (
+                            <p className="mt-1 max-w-[220px] text-[10px] leading-4 text-ink/40">
+                              {notification.error}
+                            </p>
+                          ) : null}
                         </td>
                       </tr>
                     ))

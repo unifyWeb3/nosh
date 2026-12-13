@@ -61,6 +61,29 @@ enum RefundStatus {
   SIMULATED
 }
 
+enum NotificationChannel {
+  EMAIL
+  WHATSAPP
+  SMS
+}
+
+enum NotificationEvent {
+  PAID
+  ACCEPTED
+  READY
+  REJECTED
+  REFUNDED
+  PAYMENT_FAILED
+}
+
+enum NotificationStatus {
+  PENDING
+  PROCESSING
+  SENT
+  FAILED
+  SIMULATED
+}
+
 model Vendor {
   id                 String     @id @default(cuid())
   slug               String     @unique
@@ -128,6 +151,7 @@ model Order {
   updatedAt        DateTime    @updatedAt
 
   payment Payment?
+  notifications Notification[]
 
   @@unique([vendorId, pickupCode])
   @@index([vendorId, status, createdAt])
@@ -237,4 +261,27 @@ model Setting {
   key       String   @id
   value     String
   updatedAt DateTime @updatedAt
+}
+
+model Notification {
+  id                String              @id @default(cuid())
+  orderId           String
+  order             Order               @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  channel           NotificationChannel
+  event             NotificationEvent
+  recipient         String
+  subject           String?
+  body              String
+  status            NotificationStatus  @default(PENDING)
+  provider          String?
+  providerMessageId String?
+  error             String?
+  attempts          Int                 @default(0)
+  dedupeKey         String              @unique
+  createdAt         DateTime            @default(now())
+  updatedAt         DateTime            @updatedAt
+  sentAt            DateTime?
+
+  @@index([status, createdAt])
+  @@index([orderId, createdAt])
 }

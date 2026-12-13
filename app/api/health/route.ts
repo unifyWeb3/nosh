@@ -9,6 +9,7 @@ import {
   novacKeysPresent,
 } from "@/lib/env";
 import { novacConfigSummary } from "@/lib/novac";
+import { notificationConfigSummary } from "@/lib/notifications";
 
 export const dynamic = "force-dynamic";
 
@@ -39,6 +40,7 @@ export async function GET() {
         virtualAccount: getFeatureVirtualAccount(),
         payouts: getFeaturePayouts(),
         split: getFeatureSplit(),
+        notifications: notificationConfigSummary(),
       },
       env: envPresence(),
       time: new Date().toISOString(),

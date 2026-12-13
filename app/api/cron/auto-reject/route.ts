@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { autoRejectStaleOrders } from "@/lib/auto-reject";
 import { getCronSecret } from "@/lib/env";
+import { processPendingNotifications } from "@/lib/notifications";
 
 export const dynamic = "force-dynamic";
 
@@ -23,7 +24,18 @@ async function run(request: Request) {
     return NextResponse.json({ error: "Unauthorized." }, { status: 401 });
   }
   const results = await autoRejectStaleOrders({ limit: 100 });
-  return NextResponse.json({ ok: true, processed: results.length, results });
+  const notifications = await processPendingNotifications({ limit: 25 }).catch(
+    (error) => {
+      console.error("[cron] notification dispatch failed", error);
+      return [] as Array<{ notificationId: string; status: never }>;
+    }
+  );
+  return NextResponse.json({
+    ok: true,
+    processed: results.length,
+    results,
+    notificationsProcessed: notifications.length,
+  });
 }
 
 export async function GET(request: Request) {

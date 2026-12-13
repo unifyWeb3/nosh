@@ -7,6 +7,7 @@ import { orderInclude } from "@/lib/order-queries";
 import { serializeOrder } from "@/lib/order-view";
 import { getPlatformFeeKobo } from "@/lib/settings";
 import { syncPendingRefunds } from "@/lib/refunds";
+import { processPendingNotifications } from "@/lib/notifications";
 import { requireAdminApi } from "@/lib/session";
 import { startOfDayLagos } from "@/lib/time";
 import { extractWebhookReference } from "@/lib/webhooks";
@@ -29,10 +30,15 @@ export async function GET() {
       console.error("[admin] pending-refund sync failed", error);
     });
 
+    // One of the lazy dispatch points for queued order notifications.
+    await processPendingNotifications({ limit: 10 }).catch((error) => {
+      console.error("[admin] notification dispatch failed", error);
+    });
+
     const db = getDb();
     const startOfToday = startOfDayLagos();
 
-    const [vendors, orders, payouts, paidToday, unpaid, openVendors, settingsRow, webhookEvents] =
+    const [vendors, orders, payouts, paidToday, unpaid, openVendors, settingsRow, webhookEvents, notificationEvents] =
       await Promise.all([
         db.vendor.findMany({
           orderBy: { name: "asc" },
@@ -91,6 +97,23 @@ export async function GET() {
             body: true,
           },
         }),
+        db.notification.findMany({
+          orderBy: { createdAt: "desc" },
+          take: 15,
+          select: {
+            id: true,
+            channel: true,
+            event: true,
+            recipient: true,
+            status: true,
+            provider: true,
+            error: true,
+            attempts: true,
+            createdAt: true,
+            sentAt: true,
+            order: { select: { reference: true } },
+          },
+        }),
       ]);
 
     return NextResponse.json({
@@ -129,6 +152,19 @@ export async function GET() {
         sourceIp: event.sourceIp,
         ipAllowed: event.ipAllowed,
         result: event.result,
+      })),
+      notifications: notificationEvents.map((notification) => ({
+        id: notification.id,
+        reference: notification.order.reference,
+        channel: notification.channel,
+        event: notification.event,
+        recipient: notification.recipient,
+        status: notification.status,
+        provider: notification.provider,
+        error: notification.error,
+        attempts: notification.attempts,
+        createdAt: notification.createdAt.toISOString(),
+        sentAt: notification.sentAt?.toISOString() ?? null,
       })),
     });
   } catch (error) {

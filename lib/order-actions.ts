@@ -1,8 +1,9 @@
 import { ApiError } from "@/lib/api";
 import { getDb } from "@/lib/db";
+import { queueAndDispatchOrderNotification } from "@/lib/notifications";
 
 export async function acceptOrder(vendorId: string, orderId: string) {
-  return getDb().$transaction(async (tx) => {
+  const updated = await getDb().$transaction(async (tx) => {
     await tx.$queryRaw`SELECT id FROM "Order" WHERE id = ${orderId} FOR UPDATE`;
     const order = await tx.order.findFirst({ where: { id: orderId, vendorId } });
     if (!order) throw new ApiError(404, "Order not found.", "NOT_FOUND");
@@ -18,10 +19,12 @@ export async function acceptOrder(vendorId: string, orderId: string) {
       data: { status: "ACCEPTED", acceptedAt: new Date() },
     });
   });
+  await queueAndDispatchOrderNotification(updated.id, "ACCEPTED");
+  return updated;
 }
 
 export async function markOrderReady(vendorId: string, orderId: string) {
-  return getDb().$transaction(async (tx) => {
+  const updated = await getDb().$transaction(async (tx) => {
     await tx.$queryRaw`SELECT id FROM "Order" WHERE id = ${orderId} FOR UPDATE`;
     const order = await tx.order.findFirst({ where: { id: orderId, vendorId } });
     if (!order) throw new ApiError(404, "Order not found.", "NOT_FOUND");
@@ -37,6 +40,8 @@ export async function markOrderReady(vendorId: string, orderId: string) {
       data: { status: "READY", readyAt: new Date() },
     });
   });
+  await queueAndDispatchOrderNotification(updated.id, "READY");
+  return updated;
 }
 
 export async function collectOrderByCode(vendorId: string, rawCode: string) {

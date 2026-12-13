@@ -151,6 +151,26 @@ mismatch is logged but accepted, in live mode it is rejected only when
   dashboard, student order page and admin page loads, plus the optional
   `GET/POST /api/cron/auto-reject` endpoint protected by `CRON_SECRET`.
 
+### Order notifications
+
+Paid, accepted, ready, rejected, refunded and payment-failed transitions queue
+one deduped `Notification` row per channel, then dispatch best-effort. A
+provider failure never rolls back the order transition; failed rows retry
+lazily (order poll, admin overview, cron) up to three attempts. The admin
+console’s **Notification log** shows `SENT`, `FAILED` or `SIMULATED`.
+
+- **Email (first):** sent via [Resend](https://resend.com) when
+  `RESEND_API_KEY` and `NOTIFICATION_FROM_EMAIL` are set (free tier is enough
+  for launch). Until then rows are stored as `SIMULATED` for audit.
+- **WhatsApp:** automated sending uses the WhatsApp Cloud API when
+  `WHATSAPP_ACCESS_TOKEN` + `WHATSAPP_PHONE_NUMBER_ID` are set. Independently
+  of any key, the order page offers a free `wa.me` link with the update
+  prefilled.
+- **SMS:** automated sending uses Termii when `TERMII_API_KEY` +
+  `TERMII_SENDER_ID` are set (this needs an approved sender ID and credit;
+  there is no reliable free SMS API in Nigeria). The order page’s `sms:` link
+  is free and needs no key.
+
 ### Payouts
 
 - Batch = sum of `COLLECTED` orders where `payoutId` is null and `splitSettled`
