@@ -6,6 +6,7 @@ import { serializeOrder } from "@/lib/order-view";
 import { orderInclude } from "@/lib/order-queries";
 import { requireVendorApi } from "@/lib/session";
 import { startOfDayLagos } from "@/lib/time";
+import { averageAcceptSeconds, percentChange } from "@/lib/vendor-insights";
 
 export const dynamic = "force-dynamic";
 
@@ -31,41 +32,79 @@ export async function GET() {
     await autoRejectStaleOrders({ vendorId: vendor.id, limit: 20 });
 
     const db = getDb();
-    const startOfToday = startOfDayLagos();
-    const [orders, payouts, todayAgg, unpaidAgg] = await Promise.all([
-      db.order.findMany({
-        where: {
-          vendorId: vendor.id,
-          status: { in: [...VISIBLE_STATUSES] },
-        },
-        include: orderInclude,
-        orderBy: { createdAt: "desc" },
-        take: 100,
-      }),
-      db.payout.findMany({
-        where: { vendorId: vendor.id },
-        orderBy: { createdAt: "desc" },
-        take: 10,
-      }),
-      db.order.aggregate({
-        where: {
-          vendorId: vendor.id,
-          status: "COLLECTED",
-          collectedAt: { gte: startOfToday },
-        },
-        _sum: { subtotalKobo: true },
-        _count: { _all: true },
-      }),
-      db.order.aggregate({
-        where: {
-          vendorId: vendor.id,
-          status: "COLLECTED",
-          payoutId: null,
-          splitSettled: false,
-        },
-        _sum: { subtotalKobo: true },
-      }),
-    ]);
+    const now = new Date();
+    const startOfToday = startOfDayLagos(now);
+    const startOfYesterday = new Date(startOfToday.getTime() - 24 * 60 * 60 * 1000);
+    const sameTimeYesterday = new Date(
+      startOfYesterday.getTime() + (now.getTime() - startOfToday.getTime())
+    );
+    const [orders, payouts, todayAgg, unpaidAgg, todayOrdersAgg, yesterdayAgg, acceptedToday] =
+      await Promise.all([
+        db.order.findMany({
+          where: {
+            vendorId: vendor.id,
+            status: { in: [...VISIBLE_STATUSES] },
+          },
+          include: orderInclude,
+          orderBy: { createdAt: "desc" },
+          take: 100,
+        }),
+        db.payout.findMany({
+          where: { vendorId: vendor.id },
+          orderBy: { createdAt: "desc" },
+          take: 10,
+        }),
+        db.order.aggregate({
+          where: {
+            vendorId: vendor.id,
+            status: "COLLECTED",
+            collectedAt: { gte: startOfToday },
+          },
+          _sum: { subtotalKobo: true },
+          _count: { _all: true },
+        }),
+        db.order.aggregate({
+          where: {
+            vendorId: vendor.id,
+            status: "COLLECTED",
+            payoutId: null,
+            splitSettled: false,
+          },
+          _sum: { subtotalKobo: true },
+        }),
+        db.order.aggregate({
+          where: {
+            vendorId: vendor.id,
+            status: { in: ["PAID", "ACCEPTED", "READY", "COLLECTED"] },
+            paidAt: { gte: startOfToday, lte: now },
+          },
+          _sum: { subtotalKobo: true },
+          _count: { _all: true },
+        }),
+        db.order.aggregate({
+          where: {
+            vendorId: vendor.id,
+            status: "COLLECTED",
+            collectedAt: { gte: startOfYesterday, lt: sameTimeYesterday },
+          },
+          _sum: { subtotalKobo: true },
+        }),
+        db.order.findMany({
+          where: {
+            vendorId: vendor.id,
+            acceptedAt: { gte: startOfToday },
+            paidAt: { not: null },
+          },
+          select: { paidAt: true, acceptedAt: true },
+          take: 300,
+        }),
+      ]);
+
+    const todayTakingsKobo = todayAgg._sum.subtotalKobo ?? 0;
+    const todayCollectedCount = todayAgg._count._all;
+    const todayOrderCount = todayOrdersAgg._count._all;
+    const todayOrderValueKobo = todayOrdersAgg._sum.subtotalKobo ?? 0;
+    const yesterdayTakingsKobo = yesterdayAgg._sum.subtotalKobo ?? 0;
 
     return NextResponse.json({
       vendor: {
@@ -80,9 +119,18 @@ export async function GET() {
         ),
       },
       stats: {
-        todayTakingsKobo: todayAgg._sum.subtotalKobo ?? 0,
-        todayCollectedCount: todayAgg._count._all,
+        todayTakingsKobo,
+        todayCollectedCount,
         unpaidCollectedKobo: unpaidAgg._sum.subtotalKobo ?? 0,
+        todayOrderCount,
+        todayOrderValueKobo,
+        averageOrderKobo:
+          todayOrderCount > 0
+            ? Math.round(todayOrderValueKobo / todayOrderCount)
+            : 0,
+        averageAcceptSeconds: averageAcceptSeconds(acceptedToday),
+        yesterdayTakingsKobo,
+        takingsChangePct: percentChange(todayTakingsKobo, yesterdayTakingsKobo),
       },
       orders: orders.map(serializeOrder),
       payouts: payouts.map((payout) => ({

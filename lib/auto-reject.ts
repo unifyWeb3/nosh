@@ -1,8 +1,9 @@
 import { getDb } from "@/lib/db";
 import { novacGateway, type NovacGateway } from "@/lib/novac";
+import { AUTO_REJECT_AFTER_MS } from "@/lib/order-policy";
 import { refundOrder, type RefundSource } from "@/lib/refunds";
 
-export const AUTO_REJECT_AFTER_MS = 10 * 60 * 1000;
+export { AUTO_REJECT_AFTER_MS };
 
 /**
  * Lazy 10-minute rule. It runs when the vendor dashboard, the student order

@@ -3,7 +3,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { formatNaira } from "@/lib/money";
+import {
+  AUTO_REJECT_AFTER_MS,
+  acceptanceUrgency,
+  formatCountdown,
+} from "@/lib/order-policy";
 import { formatDateTimeLagos, formatTimeLagos, relativeFromNow } from "@/lib/time";
+import { formatAcceptDuration } from "@/lib/vendor-insights";
 import type { OrderView } from "@/components/order-tracker";
 
 interface VendorSummary {
@@ -27,6 +33,12 @@ interface DashboardData {
     todayTakingsKobo: number;
     todayCollectedCount: number;
     unpaidCollectedKobo: number;
+    todayOrderCount: number;
+    todayOrderValueKobo: number;
+    averageOrderKobo: number;
+    averageAcceptSeconds: number | null;
+    yesterdayTakingsKobo: number;
+    takingsChangePct: number | null;
   };
   orders: OrderView[];
   payouts: Array<{
@@ -72,6 +84,39 @@ function playNewOrderChime() {
   }
 }
 
+function playUrgencyChime(level: "warn" | "critical") {
+  try {
+    const Ctor =
+      window.AudioContext ??
+      (window as unknown as { webkitAudioContext?: typeof AudioContext })
+        .webkitAudioContext;
+    if (!Ctor) return;
+    const context = new Ctor();
+    const notes = level === "critical" ? [1046, 784, 1046] : [740, 988];
+    const spacing = level === "critical" ? 0.16 : 0.2;
+    notes.forEach((frequency, index) => {
+      const oscillator = context.createOscillator();
+      const gain = context.createGain();
+      oscillator.type = level === "critical" ? "square" : "sine";
+      oscillator.frequency.value = frequency;
+      const start = context.currentTime + index * spacing;
+      gain.gain.setValueAtTime(0.0001, start);
+      gain.gain.exponentialRampToValueAtTime(
+        level === "critical" ? 0.12 : 0.08,
+        start + 0.02
+      );
+      gain.gain.exponentialRampToValueAtTime(0.0001, start + 0.16);
+      oscillator.connect(gain);
+      gain.connect(context.destination);
+      oscillator.start(start);
+      oscillator.stop(start + 0.18);
+    });
+    window.setTimeout(() => void context.close().catch(() => undefined), 1200);
+  } catch {
+    // Sound is an enhancement; the countdown still escalates visually.
+  }
+}
+
 export function VendorConsole() {
   const [vendors, setVendors] = useState<VendorSummary[]>([]);
   const [vendorSlug, setVendorSlug] = useState("");
@@ -89,8 +134,10 @@ export function VendorConsole() {
   const [collectCode, setCollectCode] = useState("");
   const [collectMessage, setCollectMessage] = useState<string | null>(null);
   const [collecting, setCollecting] = useState(false);
+  const [now, setNow] = useState(() => Date.now());
 
   const seenPaid = useRef<Set<string> | null>(null);
+  const alertedUrgency = useRef<Set<string>>(new Set());
   const soundRef = useRef(soundOn);
   soundRef.current = soundOn;
 
@@ -156,6 +203,48 @@ export function VendorConsole() {
     const timer = window.setInterval(() => void load(false), 5000);
     return () => window.clearInterval(timer);
   }, [data, load]);
+
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  // Chime once when an unaccepted order crosses 5:00 and again at 2:00.
+  useEffect(() => {
+    if (!data || !soundOn) return;
+    let playedThisTick = false;
+    for (const order of data.orders) {
+      if (order.status !== "PAID" || !order.paidAt) continue;
+      const urgency = acceptanceUrgency(order.paidAt, now);
+      if (urgency.level === "calm" || urgency.level === "expired") continue;
+      const key = `${order.id}:${urgency.level}`;
+      if (alertedUrgency.current.has(key)) continue;
+      alertedUrgency.current.add(key);
+      if (!playedThisTick) {
+        playUrgencyChime(urgency.level);
+        playedThisTick = true;
+      }
+    }
+  }, [data, now, soundOn]);
+
+  // Once a ticket expires, refresh immediately so the refund state replaces
+  // the countdown instead of leaving a 0:00 card on screen. The regular 5s
+  // poll still retries the refund if this one request fails.
+  const expiryHandled = useRef<Set<string>>(new Set());
+  useEffect(() => {
+    if (!data) return;
+    const expired = data.orders.find(
+      (order) =>
+        order.status === "PAID" &&
+        order.paidAt &&
+        acceptanceUrgency(order.paidAt, now).expired &&
+        !expiryHandled.current.has(order.id)
+    );
+    if (expired) {
+      expiryHandled.current.add(expired.id);
+      void load(false);
+    }
+  }, [data, now, load]);
 
   async function login(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -290,6 +379,18 @@ export function VendorConsole() {
       done: orders.filter((order) => !ACTIVE.has(order.status)),
     };
   }, [data]);
+
+  const oldestPaid = useMemo(() => {
+    return grouped.paid
+      .filter((order): order is OrderView & { paidAt: string } => Boolean(order.paidAt))
+      .sort(
+        (a, b) => new Date(a.paidAt).getTime() - new Date(b.paidAt).getTime()
+      )[0];
+  }, [grouped.paid]);
+
+  const oldestUrgency = oldestPaid
+    ? acceptanceUrgency(oldestPaid.paidAt, now)
+    : null;
 
   if (!data) {
     return (
@@ -441,6 +542,35 @@ export function VendorConsole() {
         </div>
       ) : null}
 
+      {oldestPaid && oldestUrgency ? (
+        <div
+          className={`mt-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border p-4 ${
+            oldestUrgency.level === "calm"
+              ? "border-leaf/25 bg-leaf/5 text-forest"
+              : oldestUrgency.level === "warn"
+                ? "border-gold/40 bg-gold/10 text-[#7c5c1d]"
+                : "border-clay/35 bg-clay/5 text-clay"
+          }`}
+        >
+          <div>
+            <p className="text-sm font-semibold">
+              {grouped.paid.length} paid order
+              {grouped.paid.length === 1 ? "" : "s"} waiting for acceptance
+            </p>
+            <p className="mt-1 text-xs leading-5 opacity-80">
+              Oldest ({oldestPaid.reference}) auto-refunds in{" "}
+              <span className="font-mono text-sm font-bold tabular-nums">
+                {formatCountdown(oldestUrgency.remainingMs)}
+              </span>{" "}
+              if nobody accepts it.
+            </p>
+          </div>
+          <a href="#new-orders" className="btn-primary btn-small no-underline">
+            Review new orders
+          </a>
+        </div>
+      ) : null}
+
       <div className="mt-6 grid gap-4 sm:grid-cols-3">
         <div className="card p-5">
           <p className="text-[10px] font-semibold uppercase tracking-[0.14em] text-ink/45">
@@ -453,6 +583,23 @@ export function VendorConsole() {
             {data.stats.todayCollectedCount} order
             {data.stats.todayCollectedCount === 1 ? "" : "s"} · subtotal only
           </p>
+          <p
+            className={`mt-1 text-[11px] font-medium ${
+              data.stats.takingsChangePct === null
+                ? "text-ink/40"
+                : data.stats.takingsChangePct >= 0
+                  ? "text-forest"
+                  : "text-clay"
+            }`}
+          >
+            {data.stats.takingsChangePct === null
+              ? data.stats.todayTakingsKobo > 0
+                ? "First collection today"
+                : "No collections yet"
+              : `${data.stats.takingsChangePct >= 0 ? "▲" : "▼"} ${Math.abs(
+                  data.stats.takingsChangePct
+                )}% vs same time yesterday`}
+          </p>
         </div>
         <div className="card p-5">
           <p className="text-[10px] font-semibold uppercase tracking-[0.14em] text-ink/45">
@@ -462,7 +609,7 @@ export function VendorConsole() {
             {formatNaira(data.stats.unpaidCollectedKobo)}
           </p>
           <p className="mt-1 text-xs text-ink/45">
-            Collected, not yet in a settlement batch
+            Collected, ready for the next settlement batch
           </p>
         </div>
         <div className="card p-5">
@@ -475,6 +622,55 @@ export function VendorConsole() {
           <p className="mt-1 text-xs text-ink/45">
             {grouped.paid.length} new · {grouped.accepted.length} cooking ·{" "}
             {grouped.ready.length} ready
+          </p>
+        </div>
+      </div>
+
+      <div className="mt-4 grid gap-4 sm:grid-cols-3">
+        <div className="rounded-xl border border-ink/10 bg-white/50 p-4">
+          <p className="text-[10px] font-semibold uppercase tracking-[0.14em] text-ink/45">
+            Paid orders today
+          </p>
+          <p className="mt-1 font-display text-2xl text-forest">
+            {data.stats.todayOrderCount}
+          </p>
+          <p className="mt-0.5 text-[11px] text-ink/45">
+            {formatNaira(data.stats.todayOrderValueKobo)} paid ·{" "}
+            {data.stats.todayCollectedCount} collected
+          </p>
+        </div>
+        <div className="rounded-xl border border-ink/10 bg-white/50 p-4">
+          <p className="text-[10px] font-semibold uppercase tracking-[0.14em] text-ink/45">
+            Average order
+          </p>
+          <p className="mt-1 font-display text-2xl text-forest">
+            {formatNaira(data.stats.averageOrderKobo)}
+          </p>
+          <p className="mt-0.5 text-[11px] text-ink/45">
+            Paid orders today, before the platform fee
+          </p>
+        </div>
+        <div className="rounded-xl border border-ink/10 bg-white/50 p-4">
+          <p className="text-[10px] font-semibold uppercase tracking-[0.14em] text-ink/45">
+            Average accept time
+          </p>
+          <p
+            className={`mt-1 font-display text-2xl ${
+              data.stats.averageAcceptSeconds === null
+                ? "text-forest"
+                : data.stats.averageAcceptSeconds > 300
+                  ? "text-clay"
+                  : "text-forest"
+            }`}
+          >
+            {formatAcceptDuration(data.stats.averageAcceptSeconds)}
+          </p>
+          <p className="mt-0.5 text-[11px] text-ink/45">
+            {data.stats.averageAcceptSeconds === null
+              ? "No accepted orders yet today"
+              : data.stats.averageAcceptSeconds > 300
+                ? "Above 5 min — keep it under 2"
+                : "From payment to Accept"}
           </p>
         </div>
       </div>
@@ -515,6 +711,7 @@ export function VendorConsole() {
 
       <div className="mt-8 grid gap-6 lg:grid-cols-3">
         <OrderColumn
+          id="new-orders"
           title="New · accept within 10 min"
           accent="border-gold/40"
           orders={grouped.paid}
@@ -523,6 +720,7 @@ export function VendorConsole() {
           busyOrderId={busyOrderId}
           onAction={act}
           timeField="paidAt"
+          now={now}
         />
         <OrderColumn
           title="Cooking"
@@ -665,6 +863,7 @@ export function VendorConsole() {
 }
 
 function OrderColumn({
+  id,
   title,
   accent,
   orders,
@@ -673,7 +872,9 @@ function OrderColumn({
   busyOrderId,
   onAction,
   timeField,
+  now,
 }: {
+  id?: string;
   title: string;
   accent: string;
   orders: OrderView[];
@@ -682,16 +883,36 @@ function OrderColumn({
   busyOrderId: string | null;
   onAction: (orderId: string, action: "accept" | "ready" | "reject") => void;
   timeField: "paidAt" | "acceptedAt" | "readyAt";
+  now?: number;
 }) {
+  const urgentCount =
+    now === undefined
+      ? 0
+      : orders.filter((order) => {
+          if (order.status !== "PAID" || !order.paidAt) return false;
+          const level = acceptanceUrgency(order.paidAt, now).level;
+          return level === "warn" || level === "critical" || level === "expired";
+        }).length;
+
   return (
-    <section className={`rounded-2xl border-t-4 ${accent} bg-white/50 p-4`}>
-      <div className="flex items-center justify-between">
+    <section
+      id={id}
+      className={`scroll-mt-24 rounded-2xl border-t-4 ${accent} bg-white/50 p-4`}
+    >
+      <div className="flex items-center justify-between gap-2">
         <h2 className="text-sm font-semibold uppercase tracking-[0.1em] text-ink/60">
           {title}
         </h2>
-        <span className="rounded-full bg-ink/5 px-2 py-0.5 font-mono text-xs text-ink/50">
-          {orders.length}
-        </span>
+        <div className="flex items-center gap-2">
+          {urgentCount > 0 ? (
+            <span className="pill border-clay/30 bg-clay/5 text-clay">
+              {urgentCount} urgent
+            </span>
+          ) : null}
+          <span className="rounded-full bg-ink/5 px-2 py-0.5 font-mono text-xs text-ink/50">
+            {orders.length}
+          </span>
+        </div>
       </div>
       <div className="mt-3 space-y-3">
         {orders.length === 0 ? (
@@ -727,6 +948,10 @@ function OrderColumn({
                     </p>
                   </div>
                 </div>
+
+                {order.status === "PAID" && order.paidAt && now !== undefined ? (
+                  <AcceptanceCountdown paidAt={order.paidAt} now={now} />
+                ) : null}
 
                 <ul className="mt-3 space-y-1 border-y border-dashed border-ink/10 py-2 text-xs">
                   {order.items.map((item) => (
@@ -792,5 +1017,59 @@ function OrderColumn({
         )}
       </div>
     </section>
+  );
+}
+
+function AcceptanceCountdown({
+  paidAt,
+  now,
+}: {
+  paidAt: string;
+  now: number;
+}) {
+  const urgency = acceptanceUrgency(paidAt, now);
+  const progress = Math.max(
+    0,
+    Math.min(100, (urgency.remainingMs / AUTO_REJECT_AFTER_MS) * 100)
+  );
+  const tone =
+    urgency.level === "calm"
+      ? {
+          box: "border-ink/10 bg-ink/[0.02] text-ink/60",
+          bar: "bg-leaf",
+          label: "Time left to accept",
+        }
+      : urgency.level === "warn"
+        ? {
+            box: "border-gold/40 bg-gold/10 text-[#7c5c1d]",
+            bar: "bg-gold",
+            label: "Accept soon",
+          }
+        : {
+            box: "border-clay/35 bg-clay/5 text-clay",
+            bar: "bg-clay",
+            label: urgency.expired ? "Refunding automatically" : "Accept now",
+          };
+
+  return (
+    <div className={`mt-3 rounded-lg border px-3 py-2 ${tone.box}`}>
+      <div className="flex items-center justify-between gap-2 text-[11px] font-semibold">
+        <span className="flex items-center gap-1.5">
+          {urgency.level === "critical" || urgency.expired ? (
+            <span className="h-1.5 w-1.5 rounded-full bg-clay live-dot" />
+          ) : null}
+          {tone.label}
+        </span>
+        <span className="font-mono text-sm tabular-nums">
+          {formatCountdown(urgency.remainingMs)}
+        </span>
+      </div>
+      <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-ink/10">
+        <div
+          className={`h-full rounded-full transition-[width] duration-500 ${tone.bar}`}
+          style={{ width: `${progress}%` }}
+        />
+      </div>
+    </div>
   );
 }

@@ -55,8 +55,9 @@ labelled `SIMULATED` because no real transfer was made for demo data.
    currency. The order page shows the Novac status, channel and verification
    time.
 4. Sign in at `/vendor` as Mama Put with `123456`. Accept, mark ready, and collect
-   with the student's six-character code. The console polls every five seconds
-   and chimes on a new paid order.
+   with the student's six-character code. The console polls every five seconds,
+   chimes on a new paid order, and shows a live countdown that turns amber at
+   5:00 and red at 2:00 before the automatic refund.
 5. Leave a paid order unaccepted for ten minutes to see the automatic reject and
    full refund.
 6. Sign in at `/admin` and open **Settlements** to run a payout batch. Vendors are
