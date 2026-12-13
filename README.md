@@ -42,7 +42,8 @@ Seeded kitchens: **Mama Put Kitchen** (`/v/mama-put`), **Suya Spot**
 (`/v/suya-spot`) and **Green Bowl** (`/v/green-bowl`).
 
 Each seeded kitchen has five items, six past collected orders and its payout
-account. **Mama Put has one seeded settlement batch** covering two orders; it is
+account. Menus have a search box (name and description, sold-out dishes sink to
+the bottom). **Mama Put has one seeded settlement batch** covering two orders; it is
 labelled `SIMULATED` because no real transfer was made for demo data.
 
 ### Judge path

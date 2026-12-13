@@ -33,6 +33,7 @@ const PICKUP_SLOTS = [
 
 export function OrderBuilder({ vendor, items, platformFeeKobo }: OrderBuilderProps) {
   const [cart, setCart] = useState<Record<string, number>>({});
+  const [query, setQuery] = useState("");
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("");
   const [email, setEmail] = useState("");
@@ -48,6 +49,22 @@ export function OrderBuilder({ vendor, items, platformFeeKobo }: OrderBuilderPro
         .map((item) => ({ ...item, quantity: cart[item.id] })),
     [cart, items]
   );
+
+  const visibleItems = useMemo(() => {
+    const needle = query.trim().toLowerCase();
+    const matches = needle
+      ? items.filter(
+          (item) =>
+            item.name.toLowerCase().includes(needle) ||
+            (item.description ?? "").toLowerCase().includes(needle)
+        )
+      : items;
+    // Available dishes first; the sort is stable so the kitchen's own order
+    // survives inside each group.
+    return [...matches].sort(
+      (a, b) => Number(b.available) - Number(a.available)
+    );
+  }, [items, query]);
 
   const subtotalKobo = lines.reduce(
     (sum, line) => sum + line.priceKobo * line.quantity,
@@ -138,13 +155,29 @@ export function OrderBuilder({ vendor, items, platformFeeKobo }: OrderBuilderPro
   return (
     <div className="mt-8 grid gap-8 lg:grid-cols-[1.5fr_1fr] lg:items-start">
       <section aria-labelledby="menu-heading">
-        <div className="flex items-end justify-between gap-4">
-          <h2 id="menu-heading" className="text-2xl text-forest">
-            Menu
-          </h2>
-          <p className="text-xs text-ink/45">
-            {items.filter((item) => item.available).length} available
-          </p>
+        <div className="flex flex-wrap items-end justify-between gap-4">
+          <div>
+            <h2 id="menu-heading" className="text-2xl text-forest">
+              Menu
+            </h2>
+            <p className="mt-1 text-xs text-ink/45">
+              {items.filter((item) => item.available).length} available
+            </p>
+          </div>
+          <div className="w-full sm:w-56">
+            <label className="sr-only" htmlFor="menu-search">
+              Search the menu
+            </label>
+            <input
+              id="menu-search"
+              className="field"
+              type="search"
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+              placeholder="Search the menu"
+              autoComplete="off"
+            />
+          </div>
         </div>
 
         <ul className="mt-4 divide-y divide-ink/10 rounded-2xl border border-ink/10 bg-white/60">
@@ -152,8 +185,19 @@ export function OrderBuilder({ vendor, items, platformFeeKobo }: OrderBuilderPro
             <li className="p-6 text-sm text-ink/55">
               This kitchen has not published a menu yet.
             </li>
+          ) : visibleItems.length === 0 ? (
+            <li className="p-6 text-sm text-ink/55">
+              No dishes match “{query.trim()}”.{" "}
+              <button
+                type="button"
+                onClick={() => setQuery("")}
+                className="font-semibold text-forest underline"
+              >
+                Clear search
+              </button>
+            </li>
           ) : (
-            items.map((item) => {
+            visibleItems.map((item) => {
               const quantity = cart[item.id] ?? 0;
               return (
                 <li
