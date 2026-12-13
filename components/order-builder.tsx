@@ -452,7 +452,7 @@ export function OrderBuilder({ vendor, items, platformFeeKobo }: OrderBuilderPro
                   {isCustomizing && item.available ? (
                     <div className="mt-4 rounded-xl border border-gold/30 bg-gold/5 p-4">
                       <p className="text-xs font-semibold uppercase tracking-[0.12em] text-ink/50">
-                        Make it yours — {item.name}
+                        Make it yours, {item.name}
                       </p>
                       <div className="mt-3 grid gap-2 sm:grid-cols-2">
                         {item.modifiers
@@ -580,7 +580,7 @@ export function OrderBuilder({ vendor, items, platformFeeKobo }: OrderBuilderPro
         <div className="mt-4 rounded-xl bg-forest/5 p-3 text-[11px] leading-5 text-ink/60">
           <p className="font-semibold text-ink/75">Before you pay</p>
           <ul className="mt-1 list-disc space-y-0.5 pl-4">
-            <li>The kitchen has 10 minutes to accept — otherwise you’re refunded in full automatically.</li>
+            <li>The kitchen has 10 minutes to accept, otherwise you’re refunded in full automatically.</li>
             <li>Ready food is kept warm for about 30 minutes.</li>
             <li>Your pickup code works once, at the counter.</li>
           </ul>
@@ -651,10 +651,10 @@ export function OrderBuilder({ vendor, items, platformFeeKobo }: OrderBuilderPro
             </div>
             <p className="mt-1.5 text-[11px] leading-4 text-ink/40">
               {pickupChoice === "ASAP"
-                ? `ASAP means we fire your order as soon as payment is verified — usually ready in about ${vendor.prepMinutes} minutes.`
+                ? `ASAP means we fire your order as soon as payment is verified, usually ready in about ${vendor.prepMinutes} minutes.`
                 : etaLabel
                   ? `Estimated ready around ${etaLabel}. The kitchen still confirms within 10 minutes of payment.`
-                  : "Tell the counter your code when you arrive — we'll keep it warm for about 30 minutes after it's marked ready."}
+                  : "Tell the counter your code when you arrive, we'll keep it warm for about 30 minutes after it's marked ready."}
             </p>
           </fieldset>
 

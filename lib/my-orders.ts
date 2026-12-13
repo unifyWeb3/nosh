@@ -7,7 +7,7 @@
  * Orders panel on the home page. The tracking link stays the source of
  * truth; this list is only a shortcut back to it. A real phone-OTP account
  * (history across devices, reorder, saved details) is the next step when
- * cross-device history matters — see DECISIONS.md.
+ * cross-device history matters, see DECISIONS.md.
  */
 
 export interface MyOrderEntry {

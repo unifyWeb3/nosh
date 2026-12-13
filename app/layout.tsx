@@ -5,7 +5,7 @@ import { SiteFooter } from "@/components/site-footer";
 
 export const metadata: Metadata = {
   title: {
-    default: "Nosh — skip the queue at OAU",
+    default: "Nosh, skip the queue at OAU",
     template: "%s · Nosh",
   },
   description:

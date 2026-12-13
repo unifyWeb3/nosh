@@ -100,7 +100,7 @@ export async function runPayouts(options: {
           accountName: vendor.payoutAccountName ?? "Pending name check",
           amountKobo,
           narration: `Nosh payout to ${vendor.name} (${orders.length} orders)`,
-          purpose: `Daily settlement — ${orders.length} collected order${orders.length === 1 ? "" : "s"}`,
+          purpose: `Daily settlement: ${orders.length} collected order${orders.length === 1 ? "" : "s"}`,
           status: "PENDING",
           orderIds,
         },

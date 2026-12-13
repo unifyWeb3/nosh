@@ -428,7 +428,7 @@ async function main(): Promise<void> {
       accountName: VENDORS[0].payoutAccountName,
       amountKobo: batchAmount,
       narration: `Demo settlement for ${VENDORS[0].name}`,
-      purpose: `Seed batch — ${batchOrders.length} collected orders`,
+      purpose: `Seed batch: ${batchOrders.length} collected orders`,
       status: "SIMULATED",
       failureReason:
         "Seeded demo batch. No real transfer was made; labelled SIMULATED.",
@@ -450,8 +450,8 @@ async function main(): Promise<void> {
   console.log("");
   console.log("Demo ready.");
   console.log(`  Student homes: /v/mama-put, /v/suya-spot, /v/green-bowl`);
-  console.log(`  Vendor console: /vendor — PIN ${DEMO_PIN}`);
-  console.log("  Admin console: /admin — use ADMIN_PASSWORD from the environment");
+  console.log(`  Vendor console: /vendor: PIN ${DEMO_PIN}`);
+  console.log("  Admin console: /admin: use ADMIN_PASSWORD from the environment");
 }
 
 main()

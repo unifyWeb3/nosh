@@ -316,7 +316,7 @@ export function VendorConsole() {
       await load(false);
       if (payload.refund?.simulated) {
         setActionError(
-          "Refund recorded as SIMULATED — Novac refused it in test mode."
+          "Refund recorded as SIMULATED, Novac refused it in test mode."
         );
       }
     } catch {
@@ -438,7 +438,7 @@ export function VendorConsole() {
                   required
                 >
                   {vendors.length === 0 ? (
-                    <option value="">No kitchens loaded — run the seed</option>
+                    <option value="">No kitchens loaded, run the seed</option>
                   ) : (
                     vendors.map((vendor) => (
                       <option key={vendor.id} value={vendor.slug}>
@@ -683,7 +683,7 @@ export function VendorConsole() {
             {data.stats.averageAcceptSeconds === null
               ? "No accepted orders yet today"
               : data.stats.averageAcceptSeconds > 300
-                ? "Above 5 min — keep it under 2"
+                ? "Above 5 min, keep it under 2"
                 : "From payment to Accept"}
           </p>
         </div>

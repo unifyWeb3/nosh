@@ -2,7 +2,7 @@
   "name": "nosh",
   "version": "1.0.0",
   "private": true,
-  "description": "Nosh — campus food pre-order for OAU. Order ahead, pay with Novac, collect with a pickup code.",
+  "description": "Nosh, campus food pre-order for OAU. Order ahead, pay with Novac, collect with a pickup code.",
   "scripts": {
     "dev": "next dev",
     "build": "prisma generate && next build",

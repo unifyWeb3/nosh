@@ -38,8 +38,8 @@ export interface NotificationCopy {
 }
 
 const EVENT_LABELS: Record<string, string> = {
-  PAID: "paid — waiting for the kitchen to accept",
-  ACCEPTED: "accepted — the kitchen is preparing it",
+  PAID: "paid, waiting for the kitchen to accept",
+  ACCEPTED: "accepted, the kitchen is preparing it",
   READY: "ready for pickup",
   REJECTED: "could not be accepted",
   REFUNDED: "refunded",
@@ -66,10 +66,10 @@ export function pickupLabel(
   const normalized = slot.trim();
   if (normalized === "ASAP") {
     return prepMinutes && prepMinutes > 0
-      ? `ASAP — usually ready in about ${prepMinutes} minutes`
-      : "ASAP — as soon as the kitchen can";
+      ? `ASAP, usually ready in about ${prepMinutes} minutes`
+      : "ASAP, as soon as the kitchen can";
   }
-  if (normalized === "Later today") return "Later today — at your chosen time";
+  if (normalized === "Later today") return "Later today, at your chosen time";
   return normalized;
 }
 
@@ -117,7 +117,7 @@ function eventCopy(
         subject: `Payment confirmed · ${order.vendorName}`,
         eyebrow: "Payment confirmed",
         headline: `${order.vendorName} has your order`,
-        body: `${name}, Novac has confirmed your payment. The kitchen now has 10 minutes to accept — if it doesn't, you'll be refunded in full automatically. We'll email you the moment it accepts.`,
+        body: `${name}, Novac has confirmed your payment. The kitchen now has 10 minutes to accept, if it doesn't, you'll be refunded in full automatically. We'll email you the moment it accepts.`,
         cta: "Track your order",
       };
     case "ACCEPTED":
@@ -133,14 +133,14 @@ function eventCopy(
         subject: `Ready for pickup · ${order.vendorName}`,
         eyebrow: "Ready for pickup",
         headline: "Your order is ready",
-        body: `Head to ${order.vendorName} and show your pickup code at the counter. It works once — please try to collect within 30 minutes so your food stays warm.`,
+        body: `Head to ${order.vendorName} and show your pickup code at the counter. It works once, please try to collect within 30 minutes so your food stays warm.`,
         cta: "View pickup code",
       };
     case "REJECTED":
       return {
         subject: `We couldn't accept your order · ${order.vendorName}`,
         eyebrow: "Order not accepted",
-        headline: "Sorry — the kitchen couldn't take this order",
+        headline: "Sorry, the kitchen couldn't take this order",
         body: reason
           ? `${reason}. A refund of ${formatNaira(order.totalKobo)} has been started to your original payment method.`
           : `A refund of ${formatNaira(order.totalKobo)} has been started to your original payment method.`,
@@ -152,7 +152,7 @@ function eventCopy(
         eyebrow: "Refund processed",
         headline: "Your refund is on its way",
         body: options.simulated
-          ? `Amount: ${formatNaira(order.totalKobo)} (simulated in Novac test mode — no real money moved).${reason ? `\nReason: ${reason}` : ""}`
+          ? `Amount: ${formatNaira(order.totalKobo)} (simulated in Novac test mode, no real money moved).${reason ? `\nReason: ${reason}` : ""}`
           : `We've refunded ${formatNaira(order.totalKobo)} to your original payment method. Banks usually show it within a few business days.${reason ? `\nReason: ${reason}` : ""}`,
         cta: "View refund details",
       };
@@ -205,7 +205,7 @@ export function buildNotificationCopy(
     `Order ${order.reference} · ${order.vendorName}`,
     ...(order.items.length > 0
       ? order.items.flatMap((item) => [
-          `${item.quantity} × ${item.name}${item.priceKobo !== undefined ? ` — ${formatNaira(item.priceKobo * item.quantity)}` : ""}`,
+          `${item.quantity} × ${item.name}${item.priceKobo !== undefined ? `: ${formatNaira(item.priceKobo * item.quantity)}` : ""}`,
           ...(modifierLine(item) ? [modifierLine(item)] : []),
         ])
       : ["Your items"]),
@@ -219,7 +219,7 @@ export function buildNotificationCopy(
     "",
     `${copy.cta}: ${trackingUrl}`,
     "",
-    "— Team Nosh",
+    "Team Nosh",
     "Order ahead on campus, collect with your code. No queue, no shouting over the counter.",
   ];
   const text = textLines.join("\n");
@@ -254,7 +254,7 @@ export function buildNotificationCopy(
   const codeBlock = showCode
     ? `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:20px 0 4px">
         <tr><td style="background:#e7dfcd;border:1px dashed #c49b4a;border-radius:14px;padding:18px;text-align:center">
-          <div style="font-size:11px;letter-spacing:2px;color:#7c6a35;font-weight:700">PICKUP CODE — SHOW AT THE COUNTER</div>
+          <div style="font-size:11px;letter-spacing:2px;color:#7c6a35;font-weight:700">PICKUP CODE: SHOW AT THE COUNTER</div>
           <div style="font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:34px;font-weight:800;letter-spacing:8px;color:#123e31;margin-top:6px">${escapeHtml(order.pickupCode)}</div>
         </td></tr>
       </table>`
@@ -305,8 +305,8 @@ export function buildNotificationCopy(
           <p style="font-size:13px;color:#7a8a7e;margin:14px 0 0;line-height:1.6">If the link doesn’t work, copy this address into your browser:<br>${escapeHtml(trackingUrl)}</p>
         </td></tr>
         <tr><td style="background:#f6f2e9;padding:16px 28px;border-top:1px solid #e7dfcd">
-          <p style="font-size:12px;line-height:1.6;color:#7a8a7e;margin:0">You’re receiving this because you placed an order on Nosh. Kitchens have 10 minutes to accept a paid order — otherwise you’re refunded in full, automatically.</p>
-          <p style="font-size:12px;color:#7a8a7e;margin:6px 0 0">— Team Nosh · nosh.</p>
+          <p style="font-size:12px;line-height:1.6;color:#7a8a7e;margin:0">You’re receiving this because you placed an order on Nosh. Kitchens have 10 minutes to accept a paid order, otherwise you’re refunded in full, automatically.</p>
+          <p style="font-size:12px;color:#7a8a7e;margin:6px 0 0">Team Nosh · nosh.</p>
         </td></tr>
       </table>
     </td></tr>

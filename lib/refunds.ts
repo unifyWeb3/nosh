@@ -27,8 +27,8 @@ const REFUNDABLE_ORDER_STATUSES: OrderStatus[] = [
 
 /**
  * Reconcile one PENDING refund against Novac. Novac accepts refunds
- * asynchronously (`status:"pending"`), and its status endpoint — queried by
- * the *payment* reference — later reports `successful`/`failed`. Without
+ * asynchronously (`status:"pending"`), and its status endpoint, queried by
+ * the *payment* reference, later reports `successful`/`failed`. Without
  * this, a settled refund stays PENDING in Nosh forever and the order never
  * reaches REFUNDED (observed live 2026-12-12: Novac `successful`, Nosh
  * still `PENDING`).

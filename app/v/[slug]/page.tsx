@@ -101,7 +101,7 @@ export default async function VendorPage(props: {
           <p className="font-semibold text-ink/70">How pickup works</p>
           <p className="mt-1">
             Order and pay now. The kitchen accepts it, then marks it ready. Show
-            your six-character code — it works once.
+            your six-character code, it works once.
           </p>
         </div>
       </div>

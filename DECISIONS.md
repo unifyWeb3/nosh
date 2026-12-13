@@ -1,4 +1,4 @@
-# Nosh — decisions and open questions
+# Nosh, decisions and open questions
 
 This is the working log of defaults, guesses and verification gaps. It is not
 marketing copy. Items marked **verified** were checked against the Novac OpenAPI
@@ -60,18 +60,18 @@ document or exercised in the test suite; everything else is a stated assumption.
 | 35 | Test suite uses an embedded PostgreSQL on port `55439`, not the developer's database. | Tests truncate tables; they must never touch real data. |
 | 36 | Novac is mocked **only in tests**; the app and smoke script always call the real client. | Required test isolation without shipping a mock payment mode. |
 | 37 | A Verify verdict of `successful` counts as paid **only with payment evidence**: non-empty `channel`, or `card.last4Digits`, or `transferDetail.accountNumber` in the Verify response, or a received successful webhook for that reference. Otherwise the payment stays `PENDING` and polling continues. | **Verified live 2026-12-11**: Novac test mode returns `status:"successful"` (HTTP 200, `gatewayResponseCode:"00"`) for initiated-but-unpaid checkouts with all evidence fields empty. Status-mapping tests in `tests/novac-money.test.ts` pin this exact response; `tests/order-flow.test.ts` proves such an order never reaches `PAID` and pays once evidence (or a successful webhook) arrives. |
-| 38 | **Never call Verify before the checkout redirect returns or a webhook arrives.** Student polling (`syncPaymentForOrderPoll`) verifies only after a redirect return, after a received successful webhook, or once the payment already left `INITIATED` via an earlier post-payment Verify. The smoke script initiates only by default; Verify runs solely via explicit `--verify <ref>` after payment. | A pre-payment Verify in test mode poisons the transaction (fee step 400 `Transaction record does not exist`, `card-payment` 400, evidence never populates — see the 2026-12-12 clean retest below). Commits `e35496b` (poll gate + smoke) and `930e697` (redirect-return detection). |
+| 38 | **Never call Verify before the checkout redirect returns or a webhook arrives.** Student polling (`syncPaymentForOrderPoll`) verifies only after a redirect return, after a received successful webhook, or once the payment already left `INITIATED` via an earlier post-payment Verify. The smoke script initiates only by default; Verify runs solely via explicit `--verify <ref>` after payment. | A pre-payment Verify in test mode poisons the transaction (fee step 400 `Transaction record does not exist`, `card-payment` 400, evidence never populates, see the 2026-12-12 clean retest below). Commits `e35496b` (poll gate + smoke) and `930e697` (redirect-return detection). |
 | 39 | Hosted checkout is the only/default payment flow. No `FEATURE_CUSTOM_CHECKOUT` card form was added. | The clean retest (no pre-payment Verify) completed end-to-end on the hosted page: fee step HTTP 200, `card-payment` HTTP 200, redirect return, app Verify → `PAID`. The earlier fee-step 400s all involved transactions that had been verified before payment. If live mode ever shows fee failures on untouched transactions, revisit a `card-payment` fallback then. |
 | 40 | Pending refunds are reconciled lazily against Novac’s refund-status endpoint (queried by payment reference; the refund-reference form 404s). | Live lesson 2026-12-12: auto-reject refund submitted `pending`, Novac settled it, Nosh stayed `PENDING`/`REJECTED` forever. `syncPendingRefunds` now runs on admin overview, order poll, and refund retries (`e40765c`). |
-| 41 | No student accounts yet. Guest checkout stays; “My orders” on the home page lists orders remembered in this browser (`localStorage`), linking to the tracking page. | Chowdeck-style accounts (OTP signup, wallet, saved cards, cross-device order history) are the roadmap, not the starting point: guest checkout has zero signup friction for a one-off campus order, and accounts add auth/support cost. Ship phone-OTP accounts when reorder/history across devices is demanded — vendor/admin dashboards already exist per-role. |
-| 42 | `/admin` (and vendor console) are **not linked from the public header**. Vendor console stays in the footer’s Operators column for kitchen discovery; Admin is unlinked everywhere public. | Hiding a link is not security — `/admin` remains password + signed-session protected either way — but advertising the operator surface in consumer nav invites attacks/typosquatting confusion and looks unfinished to students. Operators bookmark their console. |
+| 41 | No student accounts yet. Guest checkout stays; “My orders” on the home page lists orders remembered in this browser (`localStorage`), linking to the tracking page. | Chowdeck-style accounts (OTP signup, wallet, saved cards, cross-device order history) are the roadmap, not the starting point: guest checkout has zero signup friction for a one-off campus order, and accounts add auth/support cost. Ship phone-OTP accounts when reorder/history across devices is demanded, vendor/admin dashboards already exist per-role. |
+| 42 | `/admin` (and vendor console) are **not linked from the public header**. Vendor console stays in the footer’s Operators column for kitchen discovery; Admin is unlinked everywhere public. | Hiding a link is not security, `/admin` remains password + signed-session protected either way, but advertising the operator surface in consumer nav invites attacks/typosquatting confusion and looks unfinished to students. Operators bookmark their console. |
 | 43 | The vendor console shows a live acceptance countdown per paid order, a top “oldest ticket” banner, and audible escalation at 5:00 and 2:00 remaining. The backend still owns the hard 10-minute rule; the UI only mirrors `AUTO_REJECT_AFTER_MS`. | The live test order auto-refunded because nobody saw it in time. A static “accept within 10 min” label was not enough; the countdown turns the deadline into an operational cue without changing refund policy. Thresholds live in `lib/order-policy.ts` so client and server cannot drift. |
 | 44 | Vendor insights show **paid orders today**, average order value, average payment-to-accept time, and collected-today vs the **same elapsed window yesterday**. | Chowdeck’s vendor home leads with orders/revenue/average order and settlement state. Nosh already had raw numbers; surfacing them makes slow acceptance visible before it becomes refunds. Comparing the same elapsed window avoids the “today is behind” false alarm in the morning. |
 | 45 | Menu search is client-side, case-insensitive, matches name and description, and moves sold-out dishes below available ones. | A campus menu is small enough that client filtering is instant and needs no API or index. Sold-out items stay visible (students know the dish exists) but do not block the orderable list. Photos and stored categories are deferred until kitchens supply real images. |
 | 46 | Order notifications use a database outbox (`Notification` rows, deduped by order + event + channel) with provider-neutral dispatch. Email goes through Resend when `RESEND_API_KEY` + `NOTIFICATION_FROM_EMAIL` are set; WhatsApp Cloud API and Termii SMS are optional env-gated channels. Without a provider the row is stored as `SIMULATED`, never silently dropped. | Email first because Resend has a free tier and needs only a sender/API key. WhatsApp/SMS APIs that actually deliver in Nigeria require an account and (for SMS) credit, so they are wired but not faked: the tracking page always offers free `wa.me` and `sms:` deep links with a prefilled order update. Dispatch is lazy (transition, order poll, admin overview, cron) because the free deployment has no always-on worker; failures retry up to 3 attempts and never fail the underlying order transition. |
-| 47 | Order emails are branded HTML tickets (stored `htmlBody`) with an order-summary table, money breakdown, pickup-code block and one CTA; text is a structured fallback. Pickup is a segmented choice — ASAP (labelled with the kitchen’s real prep estimate), in 30 minutes, in 1 hour, or later today — defaulting to ASAP. | The first email (plain paragraphs, repeated item line, vague “Within 1 hour”) read as unfinished in a real inbox test. Item7Go’s model applies directly: pre-order pickup, customize, ready notice, and food kept warm ~30 minutes after ready. The ticket-before-payment pattern (Roster Finance: cost and worst case on the table before clicking) is mirrored in the tray’s “Before you pay” box. |
-| 48 | Modifiers are structured, server-priced options (`MenuItemModifier`, snapshotted into `itemsJson` with the unit price) created from the admin console. Free-text preferences are a separate order-level `specialInstructions` field shown to the kitchen, student and email. | Structured modifiers (extra protein ₦700, no pepper ₦0) keep money correct — the server recomputes the unit price and never trusts client totals. Free text covers what options can’t (“pack protein separately”) without pretending to price it. Chowdeck and Item7Go both surface customization at item level; their users ask for order notes explicitly. |
-| 49 | Menu items carry a `category` (filter chips) and optional `imageUrl` photo; items without a photo render a designed initial tile. Students rate a collected order 1–5 stars + optional comment (one rating per order, upserted via the tracking link); averages show on the vendor page and console. | Categories + photo-ready tiles make menus scannable now; real photos need kitchen-supplied (or generated) assets per dish — no fabricated URLs. Ratings only after collection keeps them honest, and the order reference acts as the capability until student accounts exist. |
+| 47 | Order emails are branded HTML tickets (stored `htmlBody`) with an order-summary table, money breakdown, pickup-code block and one CTA; text is a structured fallback. Pickup is a segmented choice, ASAP (labelled with the kitchen’s real prep estimate), in 30 minutes, in 1 hour, or later today, defaulting to ASAP. | The first email (plain paragraphs, repeated item line, vague “Within 1 hour”) read as unfinished in a real inbox test. Item7Go’s model applies directly: pre-order pickup, customize, ready notice, and food kept warm ~30 minutes after ready. The ticket-before-payment pattern (Roster Finance: cost and worst case on the table before clicking) is mirrored in the tray’s “Before you pay” box. |
+| 48 | Modifiers are structured, server-priced options (`MenuItemModifier`, snapshotted into `itemsJson` with the unit price) created from the admin console. Free-text preferences are a separate order-level `specialInstructions` field shown to the kitchen, student and email. | Structured modifiers (extra protein ₦700, no pepper ₦0) keep money correct, the server recomputes the unit price and never trusts client totals. Free text covers what options can’t (“pack protein separately”) without pretending to price it. Chowdeck and Item7Go both surface customization at item level; their users ask for order notes explicitly. |
+| 49 | Menu items carry a `category` (filter chips) and optional `imageUrl` photo; items without a photo render a designed initial tile. Students rate a collected order 1-5 stars + optional comment (one rating per order, upserted via the tracking link); averages show on the vendor page and console. | Categories + photo-ready tiles make menus scannable now; real photos need kitchen-supplied (or generated) assets per dish, no fabricated URLs. Ratings only after collection keeps them honest, and the order reference acts as the capability until student accounts exist. |
 
 ## Live Novac test-mode responses (2026-12-11)
 
@@ -90,7 +90,7 @@ Two quirks matter:
    HTTP 200, `card-payment` HTTP 200, and the order reached `PAID` on
    redirect return. The HTTP 400 `Transaction record does not exist` fee
    responses seen on 2026-12-11 all involved transactions that had been
-   Verified before payment (quirk 2) — including the smoke reference whose
+   Verified before payment (quirk 2), including the smoke reference whose
    hosted-page attempts all failed at the fee step. Direct `card-payment`
    calls (same payload the page sends) also succeed on untouched
    transactions and populate Verify evidence.
@@ -104,12 +104,12 @@ Two quirks matter:
    so this does not affect the normal flow; it only affects pre-payment
    probing (including `npm run smoke`).
 
-### Before payment — Verify on an initiated-only checkout (evidence empty)
+### Before payment, Verify on an initiated-only checkout (evidence empty)
 
 Reference `NOSH-SMOKE-MXJKQM6DGY9N`, from `npm run smoke`, re-verified later;
 nothing was ever paid on it. Despite `status:"successful"` and
 `gatewayResponseCode:"00"`, `channel`, `card.last4Digits` and
-`transferDetail.accountNumber` are all empty — Nosh maps this to `PENDING`.
+`transferDetail.accountNumber` are all empty, Nosh maps this to `PENDING`.
 
 ```json
 {
@@ -162,7 +162,7 @@ nothing was ever paid on it. Despite `status:"successful"` and
 }
 ```
 
-### After payment — Verify on a completed test checkout (evidence present)
+### After payment, Verify on a completed test checkout (evidence present)
 
 Reference `NOSH-ABTEST-1797029676418-A`, paid via `card-payment` with the
 documented test card, then verified. `channel:"card"` is the payment
@@ -233,26 +233,26 @@ creation and payment.
 | Path | Verdict |
 | --- | --- |
 | `POST /api/orders` (pay endpoint) | Initiate only; returns `paymentRedirectUrl`. Never verifies. OK. |
-| `GET /api/orders/[reference]` (student poll) | **Fixed** (`e35496b`): previously verified on every poll, including pre-payment direct opens. Now gated by `syncPaymentForOrderPoll` — verify only after redirect return, a received successful webhook, or once payment left `INITIATED`. Tests prove zero Verify calls pre-payment. |
+| `GET /api/orders/[reference]` (student poll) | **Fixed** (`e35496b`): previously verified on every poll, including pre-payment direct opens. Now gated by `syncPaymentForOrderPoll`, verify only after redirect return, a received successful webhook, or once payment left `INITIATED`. Tests prove zero Verify calls pre-payment. |
 | `/api/payments/[reference]` | **Does not exist** in this app (searched all routes and client fetches). The student payment poll is the route above. No code path calls Verify from a payments endpoint. |
 | `app/o/[reference]/page.tsx` (order page) | Verifies only on checkout redirect return. **Detection fixed** (`930e697`): Novac appends `?reference=…&status=…` to the redirectUrl, which mangled our `?source=redirect` into `?source=redirect?reference=…` and broke the strict equality check. Redirect URL now carries no query; return is recognised via `isCheckoutRedirectReturn` in both forms. |
-| `POST /api/webhooks/novac` | Stores the event, then verifies — i.e. only after a webhook arrives. OK. |
+| `POST /api/webhooks/novac` | Stores the event, then verifies, i.e. only after a webhook arrives. OK. |
 | `scripts/novac-smoke.ts` | **Fixed** (`e35496b`): previously verified immediately after initiate (the original poisoning path). Default is now initiate-only; Verify runs only via explicit `npm run smoke -- --verify <ref>` after payment. |
 | Vendor/admin dashboards | No Verify calls (auto-reject/refund/payout flows only). OK. |
 
-### Run 1 — `NOSH-MAMAPUT-4E7D7067` (found the redirect bug)
+### Run 1, `NOSH-MAMAPUT-4E7D7067` (found the redirect bug)
 
 - 23:08:55Z order created via UI → hosted checkout, no app Verify/poll before payment.
 - Fee step HTTP 200 (`transactionFee` 35.25 on ₦2,350); `card-payment` HTTP 200
   `Proceed with user 3DS2 authentication` / `Transaction Completed` (23:09:17Z).
-- Hosted page redirected back to `/o/…?source=redirect?reference=…` — the
+- Hosted page redirected back to `/o/…?source=redirect?reference=…`, the
   mangled double-`?` URL. The strict `source === "redirect"` check missed it
   and the gated poll (correctly, pre-signal) did not verify: order sat at
   `INITIATED`. A deliberate post-payment `GET ?source=redirect` then verified
   it to `SUCCESSFUL`/`PAID` (channel `card`), proving the payment itself was fine.
 - Fix: commit `930e697`.
 
-### Run 2 — `NOSH-MAMAPUT-FC1E45D4` (clean pass)
+### Run 2, `NOSH-MAMAPUT-FC1E45D4` (clean pass)
 
 - 23:11:41Z order `INITIATED` (payment event) via UI; browser straight to hosted checkout.
 - 23:11:52Z fee step HTTP 200; 23:11:53Z `card-payment` HTTP 200
@@ -262,7 +262,7 @@ creation and payment.
   payment `SUCCESSFUL`, channel `card`, Novac fee ₦35.25; order `PAID` with
   pickup code released.
 - Proof of no pre-payment Verify: `NovacLog` contains exactly one Verify row
-  for this reference, timestamped 23:12:05Z — after the 23:11:53Z payment.
+  for this reference, timestamped 23:12:05Z, after the 23:11:53Z payment.
   Between initiation (23:11:41Z) and payment there is no Verify call at all.
 
 ### Conclusion on the fee step / fallback
@@ -285,13 +285,13 @@ therefore stays the default and only flow; the conditional
 | Pickup code one-time use | `tests/order-flow.test.ts` |
 | Refund, `SIMULATED` fallback, 10-minute auto-reject | `tests/refund-payout.test.ts` |
 | Payout subtotal-only, idempotent, excludes split-settled | `tests/refund-payout.test.ts` |
-| Real Novac initiate/verify response shape | **Verified 2026-12-11** in test mode — see "Live Novac test-mode responses" above |
-| Hosted checkout end-to-end (initiate → hosted pay → redirect → app Verify → PAID), no pre-payment Verify | **Verified 2026-12-12** clean retest `NOSH-MAMAPUT-FC1E45D4` — see above; first app Verify logged after payment |
+| Real Novac initiate/verify response shape | **Verified 2026-12-11** in test mode, see "Live Novac test-mode responses" above |
+| Hosted checkout end-to-end (initiate → hosted pay → redirect → app Verify → PAID), no pre-payment Verify | **Verified 2026-12-12** clean retest `NOSH-MAMAPUT-FC1E45D4`, see above; first app Verify logged after payment |
 | No Verify before checkout redirect returns / webhook arrives (poll route, smoke script) | `tests/order-flow.test.ts` poll-gating tests; commits `e35496b`, `930e697` |
 | Real Novac key policy | **Verified 2026-12-11**: initiate = public key (HTTP 200 first try), verify = secret key (HTTP 200), `card-payment` = public key |
-| Real webhook source IP | **Verified live 2026-12-12** — `ipAllowed: true` on a real test webhook |
+| Real webhook source IP | **Verified live 2026-12-12**, `ipAllowed: true` on a real test webhook |
 | Pending refund reconciliation (Novac settles async; status endpoint by payment reference) | `tests/refund-payout.test.ts` |
-| Real virtual-account response fields | **Unverified** — undocumented; capability not exposed |
+| Real virtual-account response fields | **Unverified**, undocumented; capability not exposed |
 
 ## Known gaps and risks
 
@@ -300,7 +300,7 @@ therefore stays the default and only flow; the conditional
    mode on transactions never verified before payment (see above). Remaining
    live risks: whether the fee-step 400 / pre-payment-Verify poisoning quirks
    exist in live mode at all (and whether any other caller could trigger a
-   pre-payment Verify — now gated); and no real webhook has been received
+   pre-payment Verify, now gated); and no real webhook has been received
    yet, so the webhook payload shape and source IP are still
    documentation-based.
 2. **No production database in this workspace.** `DATABASE_URL` is still the
@@ -317,7 +317,7 @@ therefore stays the default and only flow; the conditional
 6. **Pending refunds reconcile lazily** on admin overview, order poll, and
    refund retries (no background worker). A refund Novac accepted as
    `PENDING` at submission settles to `REFUNDED` on the next such load once
-   Novac’s status endpoint reports `successful` — observed live 2026-12-12
+   Novac’s status endpoint reports `successful`, observed live 2026-12-12
    on `NOSH-MAMAPUT-CF3361A4` (auto-reject refund ₦2,350, Novac
    `successful`, Nosh initially stuck `PENDING` until this reconciliation
    shipped in `e40765c`).

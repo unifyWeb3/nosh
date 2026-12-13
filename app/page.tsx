@@ -67,7 +67,7 @@ export default async function HomePage() {
           <p className="mt-5 max-w-lg text-base leading-7 text-ink/70">
             Nosh lets you order from the kitchens around campus before the rush.
             Pay with Novac, watch the kitchen accept it, and pick up with a
-            six-character code — no shouting over the counter.
+            six-character code, no shouting over the counter.
           </p>
           <div className="mt-8 flex flex-wrap items-center gap-3">
             <a href="#kitchens" className="btn-primary no-underline">
@@ -279,8 +279,8 @@ export default async function HomePage() {
             <p className="font-display text-3xl text-gold">02</p>
             <h3 className="mt-3 text-lg text-paper">Verified, then cooked</h3>
             <p className="mt-2 text-sm leading-6 text-paper/65">
-              We confirm the payment with Novac Verify — reference, amount and
-              currency — before the kitchen gets the ticket.
+              We confirm the payment with Novac Verify, reference, amount and
+              currency, before the kitchen gets the ticket.
             </p>
           </div>
           <div>

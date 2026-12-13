@@ -38,7 +38,7 @@ export function percentChange(
 
 /** Compact duration for stat cards: `42s`, `3m 12s`, `11m`. */
 export function formatAcceptDuration(seconds: number | null): string {
-  if (seconds === null) return "—";
+  if (seconds === null) return "-";
   if (seconds < 60) return `${seconds}s`;
   const minutes = Math.floor(seconds / 60);
   const rest = seconds % 60;

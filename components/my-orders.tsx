@@ -113,7 +113,7 @@ export function MyOrders() {
           ))}
         </ul>
         <p className="mt-4 text-[11px] leading-5 text-ink/40">
-          Saved only in this browser — no account needed. Your tracking link always works.
+          Saved only in this browser, no account needed. Your tracking link always works.
         </p>
       </div>
     </section>

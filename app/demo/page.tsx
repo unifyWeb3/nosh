@@ -9,7 +9,7 @@ export const dynamic = "force-dynamic";
 export const metadata: Metadata = {
   title: "Demo guide",
   description:
-    "Demo kitchens, logins and the judge path for Nosh — campus food pre-order at OAU.",
+    "Demo kitchens, logins and the judge path for Nosh, campus food pre-order at OAU.",
 };
 
 interface DemoVendor {
@@ -67,7 +67,7 @@ async function loadDemo(): Promise<{
 const JUDGE_STEPS = [
   {
     title: "Open a kitchen and place an order",
-    body: "Pick a seeded kitchen, add items, and submit the checkout form. Nosh creates the order as AWAITING_PAYMENT — the kitchen never sees it yet.",
+    body: "Pick a seeded kitchen, add items, and submit the checkout form. Nosh creates the order as AWAITING_PAYMENT, the kitchen never sees it yet.",
   },
   {
     title: "Pay on Novac checkout",
@@ -87,7 +87,7 @@ const JUDGE_STEPS = [
   },
   {
     title: "Run a settlement",
-    body: "Sign in to /admin, open Settlements, and run a batch. The vendor gets the sum of COLLECTED subtotals — the platform fee stays. Test-mode refusals are recorded as SIMULATED.",
+    body: "Sign in to /admin, open Settlements, and run a batch. The vendor gets the sum of COLLECTED subtotals, the platform fee stays. Test-mode refusals are recorded as SIMULATED.",
   },
 ];
 
@@ -106,7 +106,7 @@ export default async function DemoPage() {
           <p className="mt-4 max-w-xl text-sm leading-7 text-ink/65">
             Nosh is campus food pre-order. Students order ahead, pay through
             Novac, and collect with a six-character code. This page is the
-            operating manual for the seeded demo — no mock checkout, no invented
+            operating manual for the seeded demo, no mock checkout, no invented
             payment state.
           </p>
           <div className="mt-6 flex flex-wrap gap-3">
@@ -328,7 +328,7 @@ export default async function DemoPage() {
           </ul>
           <p className="mt-4 border-t border-ink/10 pt-3 text-[11px] text-ink/40">
             Platform fee today is shown in the admin settings tab and applied at
-            checkout — {formatNaira(5000)} by default, admin-editable.
+            checkout, {formatNaira(5000)} by default, admin-editable.
           </p>
         </div>
       </section>

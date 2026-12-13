@@ -205,7 +205,7 @@ export function orderTimeline(order: PublicOrderView): Array<{
         order.payment?.status === "SUCCESSFUL" ||
         order.payment?.status === "REFUNDED" ||
         order.payment?.status === "REVERSED"
-          ? "Paid — verified with Novac"
+          ? "Paid, verified with Novac"
           : "Awaiting payment",
       at: order.paidAt,
       state: order.paidAt ? ("done" as const) : ("active" as const),

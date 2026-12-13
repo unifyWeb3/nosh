@@ -146,7 +146,7 @@ async function main(): Promise<void> {
 
   console.log("SMOKE PASSED (initiate only)");
   console.log(
-    "Not verifying yet — a pre-payment Verify poisons test-mode transactions."
+    "Not verifying yet, a pre-payment Verify poisons test-mode transactions."
   );
   console.log("Complete the checkout at paymentRedirectUrl, then run:");
   console.log(`  npm run smoke -- --verify ${reference}`);

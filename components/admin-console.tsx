@@ -286,7 +286,7 @@ export function AdminConsole() {
                   Vendors
                 </dt>
                 <dd className="mt-1 font-display text-2xl text-forest">
-                  —
+                  -
                 </dd>
               </div>
               <div>
@@ -294,7 +294,7 @@ export function AdminConsole() {
                   Open
                 </dt>
                 <dd className="mt-1 font-display text-2xl text-forest">
-                  —
+                  -
                 </dd>
               </div>
               <div>
@@ -302,7 +302,7 @@ export function AdminConsole() {
                   Unpaid
                 </dt>
                 <dd className="mt-1 font-display text-2xl text-forest">
-                  —
+                  -
                 </dd>
               </div>
             </dl>
@@ -543,10 +543,10 @@ export function AdminConsole() {
                               {webhook.reference}
                             </Link>
                           ) : (
-                            <span className="text-xs text-ink/40">—</span>
+                            <span className="text-xs text-ink/40">-</span>
                           )}
                         </td>
-                        <td className="max-w-[320px] text-xs">{webhook.result ?? "—"}</td>
+                        <td className="max-w-[320px] text-xs">{webhook.result ?? "-"}</td>
                         <td>
                           <span
                             className={

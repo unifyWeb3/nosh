@@ -43,7 +43,7 @@ describe("vendor insights", () => {
   });
 
   it("formats accept duration for stat cards", () => {
-    expect(formatAcceptDuration(null)).toBe("—");
+    expect(formatAcceptDuration(null)).toBe("-");
     expect(formatAcceptDuration(42)).toBe("42s");
     expect(formatAcceptDuration(192)).toBe("3m 12s");
     expect(formatAcceptDuration(660)).toBe("11m");

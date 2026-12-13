@@ -65,7 +65,7 @@ real transfer was made for demo data.
    the student's six-character code. The console polls every five seconds,
    chimes on a new paid order, and shows a live countdown that turns amber at
    5:00 and red at 2:00 before the automatic refund.
-5. After collection, rate the order (1–5 stars) on its tracking page; the
+5. After collection, rate the order (1-5 stars) on its tracking page; the
    average shows on the kitchen page and vendor console.
 6. Leave a paid order unaccepted for ten minutes to see the automatic reject and
    full refund.
@@ -107,13 +107,13 @@ are triggers only. None of them can move an order to `PAID`. Only
 2. The reference matches the payment record.
 3. The **amount** matches the payment amount, in kobo.
 4. The currency is `NGN`.
-5. The Verify response carries real payment evidence — a non-empty channel,
-   `card.last4Digits`, or `transferDetail.accountNumber` — or a successful
+5. The Verify response carries real payment evidence, a non-empty channel,
+   `card.last4Digits`, or `transferDetail.accountNumber`, or a successful
    webhook for the reference was received. Novac test mode reports
    `successful` for initiated-but-unpaid checkouts with all evidence fields
    empty; those stay `PENDING` and polling continues.
 
-`chargedAmount` is displayed for reconciliation but is never the match field —
+`chargedAmount` is displayed for reconciliation but is never the match field,
 Novac may add its fee on top of the requested amount.
 
 ### Money
@@ -247,7 +247,7 @@ poison Novac test-mode transactions. Verify only after payment, with
 missing instead of pretending to pass.
 
 > **Current status (2026-12-11):** the smoke run passes against Novac test
-> mode — initiate succeeds with the public key, Verify with the secret key.
+> mode, initiate succeeds with the public key, Verify with the secret key.
 > Two test-mode quirks are now handled and documented in `DECISIONS.md` with
 > full before/after Verify responses: Verify reports `successful` for
 > initiated-but-unpaid checkouts (Nosh stays `PENDING` until real payment
@@ -396,7 +396,7 @@ Key data rules:
 ## What is deliberately not built
 
 - Student accounts, saved cards and order history across devices.
-- Delivery riders — Nosh is pickup only.
+- Delivery riders, Nosh is pickup only.
 - Ratings, favourites and push notifications.
 - Partial refunds from the UI (the Novac partial-refund client exists; the
   product refunds the full verified amount).

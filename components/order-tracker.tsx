@@ -408,7 +408,7 @@ export function OrderTracker({
                 {order.rating.comment ? (
                   <p className="mt-2 text-sm leading-6 text-ink/65">“{order.rating.comment}”</p>
                 ) : null}
-                <p className="mt-1 text-[11px] text-ink/40">Thanks — this helps other students pick well.</p>
+                <p className="mt-1 text-[11px] text-ink/40">Thanks, this helps other students pick well.</p>
               </div>
             ) : (
               <form
@@ -528,7 +528,7 @@ export function OrderTracker({
               </div>
               <div className="flex justify-between gap-3">
                 <dt>Channel</dt>
-                <dd>{order.payment.channel ?? "—"}</dd>
+                <dd>{order.payment.channel ?? "-"}</dd>
               </div>
               <div className="flex justify-between gap-3">
                 <dt>Verified</dt>
