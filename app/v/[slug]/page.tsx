@@ -65,7 +65,10 @@ export default async function VendorPage(props: {
     count: 0,
   }));
   const available = vendor.menuItems.filter((item) => item.available);
-  const student = await studentSession().catch(() => null);
+  const student = await studentSession().catch((error) => {
+    console.error("[vendor-page] student session lookup failed", error);
+    return null;
+  });
 
   let reorder:
     | { reference: string; lines: Array<{ menuItemId: string; quantity: number; modifierIds: string[] }>; notice: string | null }
@@ -74,7 +77,10 @@ export default async function VendorPage(props: {
     const rebuilt = await getStudentOrderForReorder(
       student.student.id,
       reorderId
-    ).catch(() => null);
+    ).catch((error) => {
+      console.error("[vendor-page] reorder rebuild failed", error);
+      return null;
+    });
     if (rebuilt && rebuilt.order.vendor.slug === vendor.slug) {
       const notes: string[] = [];
       if (rebuilt.cart.dropped.length > 0) {
