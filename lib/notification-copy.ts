@@ -37,6 +37,8 @@ export interface NotificationOrderSnapshot {
   deliveryFeeKobo?: number;
   deliveryCode?: string | null;
   riderName?: string | null;
+  /** True for transport tickets: ticket wording, no kitchen steps. */
+  ticket?: boolean;
   items: NotificationSnapshotItem[];
   rejectionReason?: string | null;
 }
@@ -114,6 +116,47 @@ interface EventCopy {
   cta: string;
 }
 
+function ticketEventCopy(
+  order: NotificationOrderSnapshot,
+  event: NotificationEventName,
+  reason: string | null,
+  simulated?: boolean
+): EventCopy | null {
+  const name = firstName(order.customerName);
+  switch (event) {
+    case "PAID":
+      return {
+        subject: `Your ticket is ready · ${order.vendorName}`,
+        eyebrow: "Ticket issued",
+        headline: "Your shuttle ticket is ready",
+        body: `${name}, Novac has confirmed your payment. Show the ticket code below when you board. It works once and is valid until 11:58 PM today. If it is not used by then, it is refunded in full automatically.`,
+        cta: "View ticket",
+      };
+    case "REJECTED":
+      return {
+        subject: `Ticket cancelled · ${order.vendorName}`,
+        eyebrow: "Ticket cancelled",
+        headline: "Your ticket was not used",
+        body: reason
+          ? `${reason}. A refund of ${formatNaira(order.totalKobo)} has been started to your original payment method.`
+          : `A refund of ${formatNaira(order.totalKobo)} has been started to your original payment method.`,
+        cta: "View ticket and refund",
+      };
+    case "REFUNDED":
+      return {
+        subject: `Ticket refund processed · ${formatNaira(order.totalKobo)}`,
+        eyebrow: "Refund processed",
+        headline: "Your ticket refund is on its way",
+        body: simulated
+          ? `Amount: ${formatNaira(order.totalKobo)} (simulated in Novac test mode, no real money moved).`
+          : `We've refunded ${formatNaira(order.totalKobo)} to your original payment method. Banks usually show it within a few business days.`,
+        cta: "View refund details",
+      };
+    default:
+      return null;
+  }
+}
+
 function eventCopy(
   order: NotificationOrderSnapshot,
   event: NotificationEventName,
@@ -130,6 +173,11 @@ function eventCopy(
   ]
     .filter(Boolean)
     .join(" · ");
+
+  if (order.ticket) {
+    const ticketCopy = ticketEventCopy(order, event, reason, options.simulated);
+    if (ticketCopy) return ticketCopy;
+  }
 
   switch (event) {
     case "PAID":
@@ -257,7 +305,10 @@ export function buildNotificationCopy(
     ? `Delivery: ${[order.deliveryZoneName, order.deliveryLandmark]
         .filter(Boolean)
         .join(" · ")}`
-    : `Pickup: ${pickup}`;
+    : order.ticket
+      ? "Valid: today until 11:58 PM"
+      : `Pickup: ${pickup}`;
+  const ticket = Boolean(order.ticket);
 
   const textLines = [
     `Hi ${firstName(order.customerName)},`,
@@ -279,7 +330,9 @@ export function buildNotificationCopy(
     `Total: ${formatNaira(order.totalKobo)}`,
     "",
     fulfilmentLabel,
-    ...(showPickupCode ? [`Pickup code: ${order.pickupCode}`] : []),
+    ...(showPickupCode
+      ? [`${ticket ? "Ticket" : "Pickup"} code: ${order.pickupCode}`]
+      : []),
     ...(showDeliveryCode ? [`Delivery code: ${order.deliveryCode}`] : []),
     ...(delivery && order.riderName ? [`Rider: ${order.riderName}`] : []),
     ...(!delivery && order.collectorName ? [`Collected by: ${order.collectorName}`] : []),
@@ -288,7 +341,9 @@ export function buildNotificationCopy(
     `${copy.cta}: ${trackingUrl}`,
     "",
     "Team Nosh",
-    "Order ahead on campus, collect with your code. No queue, no shouting over the counter.",
+    ticket
+      ? "Campus shuttle tickets on Nosh. Show your ticket code when you board."
+      : "Order ahead on campus, collect with your code. No queue, no shouting over the counter.",
   ];
   const text = textLines.join("\n");
 
@@ -322,7 +377,7 @@ export function buildNotificationCopy(
   const codeBlock = showPickupCode
     ? `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:20px 0 4px">
         <tr><td style="background:#e7dfcd;border:1px dashed #c49b4a;border-radius:14px;padding:18px;text-align:center">
-          <div style="font-size:11px;letter-spacing:2px;color:#7c6a35;font-weight:700">PICKUP CODE: SHOW AT THE COUNTER</div>
+          <div style="font-size:11px;letter-spacing:2px;color:#7c6a35;font-weight:700">${ticket ? "TICKET CODE: SHOW WHEN YOU BOARD" : "PICKUP CODE: SHOW AT THE COUNTER"}</div>
           <div style="font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:34px;font-weight:800;letter-spacing:8px;color:#123e31;margin-top:6px">${escapeHtml(order.pickupCode)}</div>
         </td></tr>
       </table>`
@@ -369,7 +424,7 @@ export function buildNotificationCopy(
             <tr><td style="padding:10px 0 0;color:#18221d;font-size:16px;font-weight:800">Total</td><td style="padding:10px 0 0;text-align:right;font-size:16px;font-weight:800;color:#123e31">${formatNaira(order.totalKobo)}</td></tr>
           </table>
 
-          <div style="margin-top:20px;font-size:14px;color:#3d4a41"><strong style="color:#18221d">${delivery ? "Delivery" : "Pickup"}:</strong> ${escapeHtml(delivery ? [order.deliveryZoneName, order.deliveryLandmark].filter(Boolean).join(" · ") : pickup)}</div>
+          <div style="margin-top:20px;font-size:14px;color:#3d4a41"><strong style="color:#18221d">${delivery ? "Delivery" : ticket ? "Valid" : "Pickup"}:</strong> ${escapeHtml(delivery ? [order.deliveryZoneName, order.deliveryLandmark].filter(Boolean).join(" · ") : ticket ? "today until 11:58 PM" : pickup)}</div>
           ${delivery && order.riderName ? `<div style="margin-top:8px;font-size:14px;color:#3d4a41"><strong style="color:#18221d">Rider:</strong> ${escapeHtml(order.riderName)}</div>` : ""}
           ${!delivery && order.collectorName ? `<div style="margin-top:8px;font-size:14px;color:#3d4a41"><strong style="color:#18221d">Collected by:</strong> ${escapeHtml(order.collectorName)}</div>` : ""}
           ${codeBlock}
@@ -383,7 +438,7 @@ export function buildNotificationCopy(
           <p style="font-size:13px;color:#7a8a7e;margin:14px 0 0;line-height:1.6">If the link doesn’t work, copy this address into your browser:<br>${escapeHtml(trackingUrl)}</p>
         </td></tr>
         <tr><td style="background:#f6f2e9;padding:16px 28px;border-top:1px solid #e7dfcd">
-          <p style="font-size:12px;line-height:1.6;color:#7a8a7e;margin:0">You’re receiving this because you placed an order on Nosh. Kitchens have 10 minutes to accept a paid order, otherwise you’re refunded in full, automatically.</p>
+          <p style="font-size:12px;line-height:1.6;color:#7a8a7e;margin:0">${ticket ? "You’re receiving this because you bought a ticket on Nosh. A ticket not used by the end of the day is refunded in full, automatically." : "You’re receiving this because you placed an order on Nosh. Kitchens have 10 minutes to accept a paid order, otherwise you’re refunded in full, automatically."}</p>
           <p style="font-size:12px;color:#7a8a7e;margin:6px 0 0">Team Nosh · nosh.</p>
         </td></tr>
       </table>
@@ -414,7 +469,9 @@ export function buildOrderUpdateMessage(
     `Hi ${firstName(order.customerName)}, your Nosh order from ${
       order.vendorName
     } (${order.reference}) is ${label}.`,
-    showPickupCode ? `Pickup code: ${order.pickupCode}` : "",
+    showPickupCode
+      ? `${order.ticket ? "Ticket" : "Pickup"} code: ${order.pickupCode}`
+      : "",
     showDeliveryCode ? `Delivery code: ${order.deliveryCode}` : "",
     `Track it: ${trackingUrl}`,
   ]

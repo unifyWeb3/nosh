@@ -7,6 +7,7 @@ export const orderInclude = {
       id: true,
       slug: true,
       name: true,
+      kind: true,
       location: true,
       prepMinutes: true,
     },

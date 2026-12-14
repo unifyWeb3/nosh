@@ -6,6 +6,7 @@ import { getDb } from "@/lib/db";
 import { serializeOrder } from "@/lib/order-view";
 import { orderInclude } from "@/lib/order-queries";
 import { requireVendorApi } from "@/lib/session";
+import { expireUnusedTickets } from "@/lib/tickets";
 import { startOfDayLagos } from "@/lib/time";
 import { averageAcceptSeconds, percentChange } from "@/lib/vendor-insights";
 
@@ -37,6 +38,9 @@ export async function GET() {
     await autoRejectStaleOrders({ vendorId: vendor.id, limit: 20 });
     await expireUncollectedOrders({ vendorId: vendor.id }).catch((error) => {
       console.error("[vendor] expiry failed", error);
+    });
+    await expireUnusedTickets({ vendorId: vendor.id }).catch((error) => {
+      console.error("[vendor] ticket expiry failed", error);
     });
 
     const db = getDb();
@@ -146,6 +150,7 @@ export async function GET() {
         id: vendor.id,
         slug: vendor.slug,
         name: vendor.name,
+        kind: vendor.kind,
         location: vendor.location,
         isOpen: vendor.isOpen,
         prepMinutes: vendor.prepMinutes,

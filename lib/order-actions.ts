@@ -5,8 +5,18 @@ import { queueAndDispatchOrderNotification } from "@/lib/notifications";
 export async function acceptOrder(vendorId: string, orderId: string) {
   const updated = await getDb().$transaction(async (tx) => {
     await tx.$queryRaw`SELECT id FROM "Order" WHERE id = ${orderId} FOR UPDATE`;
-    const order = await tx.order.findFirst({ where: { id: orderId, vendorId } });
+    const order = await tx.order.findFirst({
+      where: { id: orderId, vendorId },
+      include: { vendor: { select: { kind: true } } },
+    });
     if (!order) throw new ApiError(404, "Order not found.", "NOT_FOUND");
+    if (order.vendor.kind === "TRANSPORT") {
+      throw new ApiError(
+        409,
+        "Tickets are issued automatically once payment is verified.",
+        "INVALID_STATE"
+      );
+    }
     if (order.status !== "PAID") {
       throw new ApiError(
         409,
@@ -26,8 +36,18 @@ export async function acceptOrder(vendorId: string, orderId: string) {
 export async function markOrderReady(vendorId: string, orderId: string) {
   const updated = await getDb().$transaction(async (tx) => {
     await tx.$queryRaw`SELECT id FROM "Order" WHERE id = ${orderId} FOR UPDATE`;
-    const order = await tx.order.findFirst({ where: { id: orderId, vendorId } });
+    const order = await tx.order.findFirst({
+      where: { id: orderId, vendorId },
+      include: { vendor: { select: { kind: true } } },
+    });
     if (!order) throw new ApiError(404, "Order not found.", "NOT_FOUND");
+    if (order.vendor.kind === "TRANSPORT") {
+      throw new ApiError(
+        409,
+        "Tickets are boarded with the ticket code, not marked ready.",
+        "INVALID_STATE"
+      );
+    }
     if (order.status !== "ACCEPTED") {
       throw new ApiError(
         409,
@@ -46,11 +66,19 @@ export async function markOrderReady(vendorId: string, orderId: string) {
 
 export async function collectOrderByCode(vendorId: string, rawCode: string) {
   const code = rawCode.trim().toUpperCase();
+  const vendor = await getDb().vendor.findUnique({
+    where: { id: vendorId },
+    select: { kind: true },
+  });
+  if (!vendor) throw new ApiError(404, "Vendor not found.", "NOT_FOUND");
+  const ticketMode = vendor.kind === "TRANSPORT";
+  const expectedStatus = ticketMode ? "ACCEPTED" : "READY";
+
   const ready = await getDb().order.findFirst({
     where: {
       vendorId,
       pickupCode: code,
-      status: "READY",
+      status: expectedStatus,
       fulfilment: "PICKUP",
     },
     select: { id: true },
@@ -58,7 +86,9 @@ export async function collectOrderByCode(vendorId: string, rawCode: string) {
   if (!ready) {
     throw new ApiError(
       404,
-      "No ready order matches that pickup code. It may already be collected.",
+      ticketMode
+        ? "No unused ticket matches that code. It may already be boarded."
+        : "No ready order matches that pickup code. It may already be collected.",
       "BAD_CODE"
     );
   }
@@ -68,10 +98,12 @@ export async function collectOrderByCode(vendorId: string, rawCode: string) {
     const fresh = await tx.order.findFirst({
       where: { id: ready.id, vendorId },
     });
-    if (!fresh || fresh.status !== "READY" || fresh.fulfilment !== "PICKUP") {
+    if (!fresh || fresh.status !== expectedStatus || fresh.fulfilment !== "PICKUP") {
       throw new ApiError(
         409,
-        "That pickup code is no longer ready. It may already be collected.",
+        ticketMode
+          ? "That ticket is no longer valid. It may already be boarded."
+          : "That pickup code is no longer ready. It may already be collected.",
         "ALREADY_COLLECTED"
       );
     }

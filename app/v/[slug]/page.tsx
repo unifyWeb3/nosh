@@ -11,7 +11,7 @@ import {
   getStudentOrderForReorder,
   getStudentSpots,
 } from "@/lib/student-account";
-import { getFeatureDelivery } from "@/lib/env";
+import { getFeatureDelivery, getFeatureTickets } from "@/lib/env";
 import { getDeliveryZonesForVendor } from "@/lib/delivery";
 
 export const dynamic = "force-dynamic";
@@ -22,10 +22,17 @@ export async function generateMetadata(props: {
   const { slug } = await props.params;
   try {
     const vendor = await getVendorWithMenu(slug);
+    const transport = vendor?.kind === "TRANSPORT";
     return {
-      title: vendor ? vendor.name : "Kitchen not found",
+      title: vendor
+        ? transport
+          ? `Tickets · ${vendor.name}`
+          : vendor.name
+        : "Kitchen not found",
       description: vendor
-        ? `Pre-order from ${vendor.name} on Nosh for pickup or campus delivery.`
+        ? transport
+          ? `Buy a fixed-price ${vendor.name} ticket on Nosh and board with your ticket code.`
+          : `Pre-order from ${vendor.name} on Nosh for pickup or campus delivery.`
         : undefined,
     };
   } catch {
@@ -62,7 +69,9 @@ export default async function VendorPage(props: {
   }
 
   if (!vendor) notFound();
+  if (vendor.kind === "TRANSPORT" && !getFeatureTickets()) notFound();
 
+  const transport = vendor.kind === "TRANSPORT";
   const availability = kitchenAvailability(vendor);
   const platformFeeKobo = await getPlatformFeeKobo().catch(() => 5000);
   const ratingStats = await getVendorRatingStats(vendor.id).catch(() => ({
@@ -74,7 +83,7 @@ export default async function VendorPage(props: {
     console.error("[vendor-page] student session lookup failed", error);
     return null;
   });
-  const deliveryAvailable = getFeatureDelivery();
+  const deliveryAvailable = getFeatureDelivery() && !transport;
   const deliveryZones = deliveryAvailable
     ? await getDeliveryZonesForVendor(vendor.id).catch((error) => {
         console.error("[vendor-page] delivery zones lookup failed", error);
@@ -126,7 +135,7 @@ export default async function VendorPage(props: {
         href="/"
         className="text-xs font-semibold uppercase tracking-[0.14em] text-ink/45 no-underline hover:text-forest"
       >
-        ← All kitchens
+        {transport ? "← Home" : "← All kitchens"}
       </Link>
 
       <div className="mt-6 flex flex-wrap items-start justify-between gap-6 border-b border-ink/10 pb-8">
@@ -140,12 +149,29 @@ export default async function VendorPage(props: {
                   : "pill border-ink/15 bg-ink/5 text-ink/45"
               }
             >
-              {availability.open ? "Open" : "Closed"}
+              {transport
+                ? availability.open
+                  ? "On sale"
+                  : "Paused"
+                : availability.open
+                  ? "Open"
+                  : "Closed"}
             </span>
           </div>
           <p className="mt-2 text-sm text-ink/55">
-            {vendor.location} · about {vendor.prepMinutes} min prep{vendor.opensAtMinutes != null && vendor.closesAtMinutes != null ? ` · ${formatMinutesOfDay(vendor.opensAtMinutes)} to ${formatMinutesOfDay(vendor.closesAtMinutes)}` : ""} · pickup
-            code at the counter
+            {transport ? (
+              <>
+                {vendor.location} · one-way tickets · valid until 11:58 PM
+              </>
+            ) : (
+              <>
+                {vendor.location} · about {vendor.prepMinutes} min prep
+                {vendor.opensAtMinutes != null && vendor.closesAtMinutes != null
+                  ? ` · ${formatMinutesOfDay(vendor.opensAtMinutes)} to ${formatMinutesOfDay(vendor.closesAtMinutes)}`
+                  : ""}{" "}
+                · pickup code at the counter
+              </>
+            )}
             {ratingStats.count > 0 && ratingStats.average !== null ? (
               <>
                 {" "}·{" "}
@@ -159,23 +185,31 @@ export default async function VendorPage(props: {
         </div>
         <div className="rounded-2xl border border-ink/10 bg-white/60 px-4 py-3 text-xs leading-5 text-ink/55">
           <p className="font-semibold text-ink/70">
-            {deliveryAvailable && deliveryZones.length > 0
-              ? "Pickup or delivery"
-              : "How pickup works"}
+            {transport
+              ? "How shuttle tickets work"
+              : deliveryAvailable && deliveryZones.length > 0
+                ? "Pickup or delivery"
+                : "How pickup works"}
           </p>
           <p className="mt-1">
-            {deliveryAvailable && deliveryZones.length > 0
-              ? "Order and pay now. The kitchen accepts it, then marks it ready. Collect with your code, or have a Nosh rider bring it to your zone."
-              : "Order and pay now. The kitchen accepts it, then marks it ready. Show your six-character code, it works once."}
+            {transport
+              ? "Pick a route and pay with Novac. Your ticket code is issued as soon as payment is verified. Show it once when you board. Tickets not used by the end of the day are refunded automatically."
+              : deliveryAvailable && deliveryZones.length > 0
+                ? "Order and pay now. The kitchen accepts it, then marks it ready. Collect with your code, or have a Nosh rider bring it to your zone."
+                : "Order and pay now. The kitchen accepts it, then marks it ready. Show your six-character code, it works once."}
           </p>
         </div>
       </div>
 
       {!availability.open ? (
         <div className="card mt-8 border-clay/25 bg-clay/5 p-6">
-          <p className="font-semibold text-clay">This kitchen is closed</p>
+          <p className="font-semibold text-clay">
+            {transport ? "Ticket sales are paused" : "This kitchen is closed"}
+          </p>
           <p className="mt-1 text-sm text-ink/60">
-            {availability.reason} You can look at the menu, but ordering is paused until it opens.
+            {availability.reason} You can look at{" "}
+            {transport ? "the routes" : "the menu"}, but ordering is paused until
+            it reopens.
           </p>
         </div>
       ) : null}
@@ -184,6 +218,7 @@ export default async function VendorPage(props: {
         vendor={{
           slug: vendor.slug,
           name: vendor.name,
+          kind: vendor.kind,
           isOpen: availability.open,
           prepMinutes: vendor.prepMinutes,
         }}

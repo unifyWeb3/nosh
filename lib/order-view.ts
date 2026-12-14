@@ -27,6 +27,7 @@ export interface PublicOrderView {
     id: string;
     slug: string;
     name: string;
+    kind: "KITCHEN" | "TRANSPORT";
     location: string;
     prepMinutes: number;
   };
@@ -92,7 +93,7 @@ export interface PublicOrderView {
 }
 
 type OrderWithRelations = Order & {
-  vendor: Pick<Vendor, "id" | "slug" | "name" | "location" | "prepMinutes">;
+  vendor: Pick<Vendor, "id" | "slug" | "name" | "kind" | "location" | "prepMinutes">;
   payment:
     | (Payment & { events: PaymentEvent[]; refunds: Refund[] })
     | null;
@@ -141,6 +142,7 @@ export function serializeOrder(
       id: order.vendor.id,
       slug: order.vendor.slug,
       name: order.vendor.name,
+      kind: order.vendor.kind,
       location: order.vendor.location,
       prepMinutes: order.vendor.prepMinutes,
     },
@@ -233,6 +235,7 @@ export function orderTimeline(order: PublicOrderView): Array<{
   state: "done" | "active" | "failed" | "pending";
   note?: string;
 }> {
+  const ticket = order.vendor.kind === "TRANSPORT";
   const paidSource = order.payment?.events.find(
     (event) => event.toStatus === "SUCCESSFUL"
   )?.source;
@@ -262,32 +265,58 @@ export function orderTimeline(order: PublicOrderView): Array<{
       state: order.paidAt ? ("done" as const) : ("active" as const),
       note: paidSource ? sourceLabel(paidSource) : undefined,
     },
-    {
-      key: "accepted",
-      label: "Accepted by kitchen",
-      at: order.acceptedAt,
-      state: order.acceptedAt
-        ? ("done" as const)
-        : order.status === "PAID"
-          ? ("active" as const)
-          : ("pending" as const),
-    },
-    {
-      key: "ready",
-      label:
-        order.fulfilment === "DELIVERY"
-          ? "Food ready for the rider"
-          : "Ready for pickup",
-      at: order.readyAt,
-      state: order.readyAt
+    ...(ticket
+      ? [
+          {
+            key: "accepted",
+            label: "Ticket issued",
+            at: order.acceptedAt,
+            state: order.acceptedAt
+              ? ("done" as const)
+              : order.status === "PAID"
+                ? ("active" as const)
+                : ("pending" as const),
+          },
+        ]
+      : [
+          {
+            key: "accepted",
+            label: "Accepted by kitchen",
+            at: order.acceptedAt,
+            state: order.acceptedAt
+              ? ("done" as const)
+              : order.status === "PAID"
+                ? ("active" as const)
+                : ("pending" as const),
+          },
+          {
+            key: "ready",
+            label:
+              order.fulfilment === "DELIVERY"
+                ? "Food ready for the rider"
+                : "Ready for pickup",
+            at: order.readyAt,
+            state: order.readyAt
+              ? ("done" as const)
+              : order.status === "ACCEPTED"
+                ? ("active" as const)
+                : ("pending" as const),
+          },
+        ]),
+  ];
+
+  if (ticket) {
+    entries.push({
+      key: "collected",
+      label: "Boarded",
+      at: order.collectedAt,
+      state: order.collectedAt
         ? ("done" as const)
         : order.status === "ACCEPTED"
           ? ("active" as const)
           : ("pending" as const),
-    },
-  ];
-
-  if (order.fulfilment === "DELIVERY") {
+    });
+  } else if (order.fulfilment === "DELIVERY") {
     entries.push({
       key: "rider-assigned",
       label: order.rider ? `Rider assigned: ${order.rider.name}` : "Waiting for a rider",
@@ -331,10 +360,10 @@ export function orderTimeline(order: PublicOrderView): Array<{
     });
   }
 
-  if (order.rejectedAt) {
+  if (order.rejectedAt && !(ticket && order.expiredAt)) {
     entries.push({
       key: "rejected",
-      label: "Rejected by kitchen",
+      label: ticket ? "Ticket cancelled" : "Rejected by kitchen",
       at: order.rejectedAt,
       state: "failed" as const,
       note: order.rejectionReason ?? undefined,
@@ -342,13 +371,23 @@ export function orderTimeline(order: PublicOrderView): Array<{
   }
 
   if (order.expiredAt) {
-    entries.push({
-      key: "expired",
-      label: "Not collected, order closed",
-      at: order.expiredAt,
-      state: "failed" as const,
-      note: "Not refunded: the food was prepared",
-    });
+    entries.push(
+      ticket
+        ? {
+            key: "expired",
+            label: "Ticket expired unused",
+            at: order.expiredAt,
+            state: "failed" as const,
+            note: "Refunded automatically at the end of the day",
+          }
+        : {
+            key: "expired",
+            label: "Not collected, order closed",
+            at: order.expiredAt,
+            state: "failed" as const,
+            note: "Not refunded: the food was prepared",
+          }
+    );
   }
 
   if (order.deliveryFailedAt) {

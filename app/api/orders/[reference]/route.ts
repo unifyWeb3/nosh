@@ -5,6 +5,7 @@ import { orderTimeline, serializeOrder } from "@/lib/order-view";
 import { getOrderByReference } from "@/lib/order-queries";
 import { isCheckoutRedirectReturn, syncPaymentForOrderPoll } from "@/lib/payments";
 import { expireOrderIfUncollected } from "@/lib/expiry";
+import { expireUnusedTickets } from "@/lib/tickets";
 import { syncPendingRefunds } from "@/lib/refunds";
 import { syncPendingDeliveryRefunds } from "@/lib/delivery";
 import { dispatchNotificationsForOrder } from "@/lib/notifications";
@@ -64,6 +65,19 @@ export async function GET(
     if (order?.status === "READY") {
       const expired = await expireOrderIfUncollected(order.id).catch(() => false);
       if (expired) order = (await getOrderByReference(reference)) ?? order;
+    }
+
+    // Unused tickets are refunded at the end of their travel day. This poll is
+    // one of the lazy enforcement points, so a student opening the ticket
+    // after midnight sees the refund start without waiting for a worker.
+    const ticketExpired = await expireUnusedTickets({ limit: 5 })
+      .then((ids) => (order ? ids.includes(order.id) : false))
+      .catch((error) => {
+        console.error("[orders] ticket expiry failed", error);
+        return false;
+      });
+    if (ticketExpired) {
+      order = (await getOrderByReference(reference)) ?? order;
     }
 
     if (

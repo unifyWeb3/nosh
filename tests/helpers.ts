@@ -27,12 +27,14 @@ export async function createTestVendor(overrides: {
   pin?: string;
   isOpen?: boolean;
   withBank?: boolean;
+  kind?: "KITCHEN" | "TRANSPORT";
 } = {}) {
   const suffix = randomToken(5).toLowerCase();
   return getDb().vendor.create({
     data: {
       slug: overrides.slug ?? `test-vendor-${suffix}`,
       name: overrides.name ?? "Test Kitchen",
+      kind: overrides.kind ?? "KITCHEN",
       location: "near the Faculty of Technology",
       prepMinutes: 12,
       isOpen: overrides.isOpen ?? true,

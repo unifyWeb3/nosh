@@ -27,6 +27,7 @@ interface SeedItem {
 interface SeedVendor {
   slug: string;
   name: string;
+  kind?: "KITCHEN" | "TRANSPORT";
   location: string;
   prepMinutes: number;
   payoutBankCode: string;
@@ -182,6 +183,49 @@ const VENDORS: SeedVendor[] = [
       },
     ],
   },
+  {
+    slug: "oau-shuttle",
+    name: "OAU Campus Shuttle",
+    kind: "TRANSPORT",
+    location: "Main Gate, OAU",
+    prepMinutes: 5,
+    payoutBankCode: "058",
+    payoutAccountNumber: "0123456789",
+    payoutAccountName: "OAU CAMPUS SHUTTLE",
+    splitReferenceCode: null,
+    items: [
+      {
+        name: "Main Gate to Faculty of Technology",
+        description: "One way. Valid today, show your ticket code when you board.",
+        category: "Campus routes",
+        priceKobo: 20_000,
+      },
+      {
+        name: "Awolowo Hall to Faculty of Technology",
+        description: "One way. Valid today, show your ticket code when you board.",
+        category: "Campus routes",
+        priceKobo: 15_000,
+      },
+      {
+        name: "Moremi Hall to Faculty of Science",
+        description: "One way. Valid today, show your ticket code when you board.",
+        category: "Campus routes",
+        priceKobo: 15_000,
+      },
+      {
+        name: "Faculty of Arts to Main Gate",
+        description: "One way. Valid today, show your ticket code when you board.",
+        category: "Campus routes",
+        priceKobo: 20_000,
+      },
+      {
+        name: "SUB to Awolowo Hall",
+        description: "One way. Valid today, show your ticket code when you board.",
+        category: "Campus routes",
+        priceKobo: 15_000,
+      },
+    ],
+  },
 ];
 
 const CUSTOMERS = [
@@ -231,6 +275,7 @@ async function main(): Promise<void> {
       create: {
         slug: seed.slug,
         name: seed.name,
+        kind: seed.kind ?? "KITCHEN",
         location: seed.location,
         prepMinutes: seed.prepMinutes,
         isOpen: true,
@@ -242,6 +287,7 @@ async function main(): Promise<void> {
       },
       update: {
         name: seed.name,
+        kind: seed.kind ?? "KITCHEN",
         location: seed.location,
         prepMinutes: seed.prepMinutes,
         isOpen: true,
@@ -287,11 +333,13 @@ async function main(): Promise<void> {
     "mama-put": "Mama Put Owner",
     "suya-spot": "Suya Spot Owner",
     "green-bowl": "Green Bowl Owner",
+    "oau-shuttle": "Shuttle Desk",
   };
   const demoPhones: Record<string, string> = {
     "mama-put": "08000000001",
     "suya-spot": "08000000002",
     "green-bowl": "08000000003",
+    "oau-shuttle": "08000000004",
   };
   for (const entry of vendors) {
     const staff = await prisma.vendorStaff.upsert({
@@ -405,6 +453,7 @@ async function main(): Promise<void> {
 
   for (const [vendorIndex, entry] of vendors.entries()) {
     const seed = VENDORS[vendorIndex];
+    if (seed.kind === "TRANSPORT") continue;
     for (let orderIndex = 0; orderIndex < 6; orderIndex += 1) {
       const customer = CUSTOMERS[(vendorIndex * 2 + orderIndex) % CUSTOMERS.length];
       const first = entry.menuItems[orderIndex % entry.menuItems.length];
@@ -565,6 +614,7 @@ async function main(): Promise<void> {
   console.log("");
   console.log("Demo ready.");
   console.log(`  Student homes: /v/mama-put, /v/suya-spot, /v/green-bowl`);
+  console.log(`  Shuttle tickets: /v/oau-shuttle (set FEATURE_TICKETS=true)`);
   console.log("  Vendor console: /vendor/login");
   console.log("  Admin console: /admin: use ADMIN_PASSWORD from the environment");
 }

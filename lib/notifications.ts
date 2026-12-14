@@ -358,7 +358,7 @@ export async function queueOrderNotification(
   const order = await db.order.findUnique({
     where: { id: orderId },
     include: {
-      vendor: { select: { name: true, prepMinutes: true } },
+      vendor: { select: { name: true, prepMinutes: true, kind: true } },
       rider: { select: { name: true } },
     },
   });
@@ -385,6 +385,7 @@ export async function queueOrderNotification(
     deliveryFeeKobo: order.deliveryFeeKobo,
     deliveryCode: order.deliveryCode,
     riderName: order.rider?.name ?? null,
+    ticket: order.vendor.kind === "TRANSPORT",
     items: toOrderItems(order.itemsJson).map((item) => ({
       name: item.name,
       quantity: item.quantity,

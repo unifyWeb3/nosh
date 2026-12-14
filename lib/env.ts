@@ -84,6 +84,15 @@ export function getFeatureDelivery(): boolean {
   return (optional("FEATURE_DELIVERY") ?? "true") === "true";
 }
 
+/**
+ * Shuttle tickets. Off by default so the food product stays unchanged until a
+ * transport operator is provisioned. When off, transport vendors are hidden
+ * from the home page, their pages 404 and checkout refuses new tickets.
+ */
+export function getFeatureTickets(): boolean {
+  return (optional("FEATURE_TICKETS") ?? "false") === "true";
+}
+
 export function getFeatureSplit(): boolean {
   return (optional("FEATURE_SPLIT") ?? "false") === "true";
 }
@@ -209,5 +218,6 @@ export function envPresence(): Record<string, boolean> {
     TERMII_API_KEY: Boolean(optional("TERMII_API_KEY")),
     TERMII_SENDER_ID: Boolean(optional("TERMII_SENDER_ID")),
     FEATURE_DELIVERY: getFeatureDelivery(),
+    FEATURE_TICKETS: getFeatureTickets(),
   };
 }

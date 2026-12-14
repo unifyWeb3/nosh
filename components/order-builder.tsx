@@ -28,6 +28,7 @@ interface OrderBuilderProps {
   vendor: {
     slug: string;
     name: string;
+    kind: "KITCHEN" | "TRANSPORT";
     isOpen: boolean;
     prepMinutes: number;
   };
@@ -104,6 +105,7 @@ export function OrderBuilder({
   const [cart, setCart] = useState<Record<string, CartLineState>>(() =>
     reorder ? cartFromLines(reorder.lines) : {}
   );
+  const transport = vendor.kind === "TRANSPORT";
   const [query, setQuery] = useState("");
   const [category, setCategory] = useState("All");
   const [customizingId, setCustomizingId] = useState<string | null>(null);
@@ -217,7 +219,7 @@ export function OrderBuilder({
   const totalKobo = subtotalKobo + platformFeeKobo + deliveryFeeKobo;
   const itemCount = lines.reduce((sum, line) => sum + line.quantity, 0);
 
-  const pickupSlot = PICKUP_SLOT_BY_CHOICE[pickupChoice];
+  const pickupSlot = transport ? "Today" : PICKUP_SLOT_BY_CHOICE[pickupChoice];
   const etaMinutes =
     pickupChoice === "ASAP"
       ? vendor.prepMinutes
@@ -273,11 +275,11 @@ export function OrderBuilder({
     setCheckoutUrl(null);
 
     if (!vendor.isOpen) {
-      setError("This kitchen is closed right now.");
+      setError(transport ? "Ticket sales are paused right now." : "This kitchen is closed right now.");
       return;
     }
     if (lines.length === 0) {
-      setError("Add at least one item to your tray.");
+      setError(transport ? "Choose at least one route." : "Add at least one item to your tray.");
       return;
     }
     if (deliveryAvailable && fulfilment === "DELIVERY") {
@@ -460,11 +462,12 @@ export function OrderBuilder({
         <div className="flex flex-wrap items-end justify-between gap-4">
           <div>
             <h2 id="menu-heading" className="text-2xl text-forest">
-              Menu
+              {transport ? "Routes" : "Menu"}
             </h2>
             <p className="mt-1 text-xs text-ink/45">
-              {items.filter((item) => item.available).length} available · tap
-              Customize for extra protein, spice level and packing preferences.
+              {transport
+                ? `${items.filter((item) => item.available).length} routes on sale · one ticket per seat, fixed price.`
+                : `${items.filter((item) => item.available).length} available · tap Customize for extra protein, spice level and packing preferences.`}
             </p>
           </div>
           <div className="w-full sm:w-56">
@@ -477,7 +480,7 @@ export function OrderBuilder({
               type="search"
               value={query}
               onChange={(event) => setQuery(event.target.value)}
-              placeholder="Search the menu"
+              placeholder={transport ? "Search routes" : "Search the menu"}
               autoComplete="off"
             />
           </div>
@@ -505,11 +508,13 @@ export function OrderBuilder({
         <ul className="mt-4 divide-y divide-ink/10 rounded-2xl border border-ink/10 bg-white/60">
           {items.length === 0 ? (
             <li className="p-6 text-sm text-ink/55">
-              This kitchen has not published a menu yet.
+              {transport
+                ? "This operator has not published routes yet."
+                : "This kitchen has not published a menu yet."}
             </li>
           ) : visibleItems.length === 0 ? (
             <li className="p-6 text-sm text-ink/55">
-              No dishes match your filters.{" "}
+              No {transport ? "routes" : "dishes"} match your filters.{" "}
               <button
                 type="button"
                 onClick={() => {
@@ -575,7 +580,8 @@ export function OrderBuilder({
 
                     {item.available ? (
                       <div className="flex items-center gap-2">
-                        {item.modifiers.filter((mod) => mod.available).length > 0 ? (
+                        {item.modifiers.filter((mod) => mod.available).length > 0 &&
+                        !transport ? (
                           <button
                             type="button"
                             className="btn-ghost btn-small"
@@ -623,8 +629,7 @@ export function OrderBuilder({
                     ) : null}
                   </div>
 
-                  {isCustomizing && item.available ? (
-                    <div className="mt-4 rounded-xl border border-gold/30 bg-gold/5 p-4">
+                  {isCustomizing && item.available ? (                    <div className="mt-4 rounded-xl border border-gold/30 bg-gold/5 p-4">
                       <p className="text-xs font-semibold uppercase tracking-[0.12em] text-ink/50">
                         Make it yours, {item.name}
                       </p>

@@ -82,7 +82,10 @@ export async function syncOrderFromPaymentInTx(
   now: Date
 ): Promise<string | null> {
   await tx.$queryRaw`SELECT id FROM "Order" WHERE id = ${orderId} FOR UPDATE`;
-  const order = await tx.order.findUnique({ where: { id: orderId } });
+  const order = await tx.order.findUnique({
+    where: { id: orderId },
+    include: { vendor: { select: { kind: true } } },
+  });
   if (!order) return null;
 
   const next = orderStatusForPayment(paymentStatus, order.status);
@@ -91,6 +94,13 @@ export async function syncOrderFromPaymentInTx(
   const data: Prisma.OrderUpdateInput = { status: next };
   if (next === "PAID" && !order.paidAt) data.paidAt = now;
   if (next === "REFUNDED" && !order.refundedAt) data.refundedAt = now;
+
+  // Transport tickets have no kitchen acceptance step. Payment success is the
+  // whole check, so the ticket is issued immediately in the same transaction.
+  if (next === "PAID" && order.vendor.kind === "TRANSPORT") {
+    data.status = "ACCEPTED";
+    data.acceptedAt = now;
+  }
 
   const updated = await tx.order.update({ where: { id: order.id }, data });
   return updated.status;

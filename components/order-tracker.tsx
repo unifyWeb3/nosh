@@ -21,6 +21,7 @@ export interface OrderView {
     id: string;
     slug: string;
     name: string;
+    kind?: "KITCHEN" | "TRANSPORT";
     location: string;
     prepMinutes: number;
   };
@@ -182,6 +183,43 @@ const STATUS_COPY: Record<
   },
 };
 
+const TICKET_STATUS_COPY: Record<
+  string,
+  { label: string; tone: string; blurb: string }
+> = {
+  PAID: {
+    label: "Ticket issued",
+    tone: "border-leaf/35 bg-leaf/10 text-forest",
+    blurb: "Payment verified with Novac. Show your ticket code when you board.",
+  },
+  ACCEPTED: {
+    label: "Ticket valid",
+    tone: "border-leaf/35 bg-leaf/10 text-forest",
+    blurb:
+      "Show your ticket code once when you board. It is valid until 11:58 PM today, and an unused ticket is refunded automatically.",
+  },
+  COLLECTED: {
+    label: "Boarded",
+    tone: "border-ink/15 bg-ink/5 text-ink/60",
+    blurb: "This ticket has been used. Have a good trip.",
+  },
+  EXPIRED: {
+    label: "Expired",
+    tone: "border-ink/20 bg-ink/5 text-ink/60",
+    blurb: "This ticket was not used in time.",
+  },
+  REJECTED: {
+    label: "Cancelled · refund started",
+    tone: "border-clay/35 bg-clay/10 text-clay",
+    blurb: "This ticket was not used by the end of the day. Your refund has been started.",
+  },
+  REFUNDED: {
+    label: "Refunded",
+    tone: "border-clay/30 bg-clay/5 text-clay",
+    blurb: "This ticket was refunded. Check the refund line below.",
+  },
+};
+
 export function OrderTracker({
   initialOrder,
   initialTimeline,
@@ -266,7 +304,9 @@ export function OrderTracker({
     return () => window.clearInterval(timer);
   }, [order.status, refresh]);
 
-  const status = STATUS_COPY[order.status] ?? {
+  const ticket = order.vendor.kind === "TRANSPORT";
+  const status = (ticket ? TICKET_STATUS_COPY[order.status] : undefined) ??
+    STATUS_COPY[order.status] ?? {
     label: order.status,
     tone: "border-ink/15 bg-ink/5 text-ink/60",
     blurb: "",
@@ -500,7 +540,7 @@ export function OrderTracker({
           <div className="mt-7 grid gap-4 sm:grid-cols-[1fr_auto] sm:items-center">
             <div className="rounded-2xl border border-dashed border-ink/20 bg-paper/60 px-5 py-4">
               <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-ink/45">
-                {delivery ? "Delivery code" : "Pickup code"}
+                {delivery ? "Delivery code" : ticket ? "Ticket code" : "Pickup code"}
               </p>
               {paid ? (
                 <p className="mt-1 font-mono text-4xl font-bold tracking-[0.24em] text-clay">
@@ -514,7 +554,9 @@ export function OrderTracker({
               <p className="mt-1 text-[11px] leading-4 text-ink/40">
                 {delivery
                   ? "Give this 4-digit code to the rider when your food arrives."
-                  : "Show this at the counter. It works once."}
+                  : ticket
+                    ? "Show this when you board. It works once."
+                    : "Show this at the counter. It works once."}
               </p>
             </div>
             <div className="text-xs leading-5 text-ink/45 sm:text-right">

@@ -136,6 +136,7 @@ export const vendorCreateSchema = z.object({
     .max(50)
     .optional(),
   location: z.string().trim().min(3).max(140),
+  kind: z.enum(["KITCHEN", "TRANSPORT"]).default("KITCHEN"),
   prepMinutes: z.number().int().min(1).max(180).default(15),
   pin: z.string().regex(/^\d{6}$/, "PIN must be 6 digits."),
   payoutBankCode: z.string().trim().min(2).max(12).optional(),

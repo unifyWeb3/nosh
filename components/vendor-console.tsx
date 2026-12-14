@@ -27,6 +27,7 @@ interface DashboardData {
     id: string;
     slug: string;
     name: string;
+    kind?: "KITCHEN" | "TRANSPORT";
     location: string;
     isOpen: boolean;
     prepMinutes: number;
@@ -341,7 +342,9 @@ export function VendorConsole() {
         return;
       }
       setCollectMessage(
-        `Collected ${payload.order.pickupCode} · ${formatNaira(payload.order.totalKobo)} order for ${payload.order.customer.name}.`
+        payload.order.vendor.kind === "TRANSPORT"
+          ? `Boarded ${payload.order.pickupCode} · ${formatNaira(payload.order.totalKobo)} ticket for ${payload.order.customer.name}.`
+          : `Collected ${payload.order.pickupCode} · ${formatNaira(payload.order.totalKobo)} order for ${payload.order.customer.name}.`
       );
       setCollectCode("");
       await load(false);
@@ -378,6 +381,8 @@ export function VendorConsole() {
   const oldestUrgency = oldestPaid
     ? acceptanceUrgency(oldestPaid.paidAt, now)
     : null;
+
+  const ticketMode = data?.vendor.kind === "TRANSPORT";
 
   if (!data) {
     return (
@@ -631,7 +636,7 @@ export function VendorConsole() {
       >
         <div className="min-w-[180px] flex-1">
           <label className="label" htmlFor="collect-code">
-            Collect a pickup order
+            {ticketMode ? "Scan or enter ticket" : "Collect a pickup order"}
           </label>
           <input
             id="collect-code"
@@ -652,17 +657,32 @@ export function VendorConsole() {
           className="btn-primary"
           disabled={collecting || collectCode.length !== 6}
         >
-          {collecting ? "Checking…" : "Collect order"}
+          {collecting ? "Checking…" : ticketMode ? "Board passenger" : "Collect order"}
         </button>
         <p className="w-full text-[11px] leading-4 text-ink/40">
-          Pickup orders only. Delivery orders are completed by the rider with
-          the student&apos;s delivery code.
+          {ticketMode
+            ? "Enter the six-character ticket code. Each ticket works once and marks the passenger as boarded."
+            : "Pickup orders only. Delivery orders are completed by the rider with the student's delivery code."}
         </p>
         {collectMessage ? (
           <p className="w-full text-xs text-ink/60">{collectMessage}</p>
         ) : null}
       </form>
 
+      {ticketMode ? (
+        <div className="mt-8">
+          <OrderColumn
+            title="Valid tickets · not yet boarded"
+            accent="border-leaf/30"
+            orders={grouped.accepted}
+            empty="No unused tickets right now."
+            busyOrderId={busyOrderId}
+            onAction={act}
+            timeField="acceptedAt"
+            ticketMode
+          />
+        </div>
+      ) : (
       <div className="mt-8 grid gap-6 lg:grid-cols-3">
         <OrderColumn
           id="new-orders"
@@ -696,6 +716,7 @@ export function VendorConsole() {
           now={now}
         />
       </div>
+      )}
 
       <div className="mt-10 grid gap-6 lg:grid-cols-[1.3fr_1fr]">
         <section>
@@ -828,7 +849,9 @@ function OrderColumn({
   onAction,
   timeField,
   now,
+  ticketMode = false,
 }: {
+  ticketMode?: boolean;
   id?: string;
   title: string;
   accent: string;
@@ -998,7 +1021,9 @@ function OrderColumn({
                   <span>
                     {order.fulfilment === "DELIVERY"
                       ? `Delivery · ${order.deliveryZoneName ?? "zone"}`
-                      : `Pickup ${order.pickupSlot}`}
+                      : ticketMode
+                        ? "Ticket · valid today"
+                        : `Pickup ${order.pickupSlot}`}
                   </span>
                   <span className="font-mono">{formatNaira(order.totalKobo)}</span>
                 </div>
@@ -1024,7 +1049,7 @@ function OrderColumn({
                       </button>
                     </>
                   ) : null}
-                  {order.status === "ACCEPTED" ? (
+                  {order.status === "ACCEPTED" && !ticketMode ? (
                     <button
                       type="button"
                       className="btn-primary btn-small"

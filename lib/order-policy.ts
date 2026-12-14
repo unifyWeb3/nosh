@@ -112,6 +112,17 @@ export const READY_EXPIRE_AFTER_MS = 3 * 60 * 60 * 1000;
 const END_OF_DAY_MINUTES = 23 * 60 + 58;
 
 /**
+ * A transport ticket is valid on the Lagos day it was paid for. Unused tickets
+ * close and refund at 11:58 PM, the same end-of-day boundary used by pickup.
+ */
+export function ticketValidUntil(paidAt: string | Date): Date {
+  const paid = typeof paidAt === "string" ? new Date(paidAt) : paidAt;
+  return new Date(
+    startOfDayLagos(paid).getTime() + END_OF_DAY_MINUTES * 60 * 1000
+  );
+}
+
+/**
  * When an uncollected READY order expires: three hours after ready, or 11:58 PM
  * Lagos time on the day it became ready, whichever is sooner, but never sooner
  * than the 30 minute warm window.

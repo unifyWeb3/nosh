@@ -13,6 +13,7 @@ export async function GET() {
         id: true,
         slug: true,
         name: true,
+        kind: true,
         location: true,
         isOpen: true,
         prepMinutes: true,

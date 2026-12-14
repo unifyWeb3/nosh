@@ -7,6 +7,7 @@ import { orderInclude } from "@/lib/order-queries";
 import { serializeOrder } from "@/lib/order-view";
 import { getPlatformFeeKobo } from "@/lib/settings";
 import { expireUncollectedOrders } from "@/lib/expiry";
+import { expireUnusedTickets } from "@/lib/tickets";
 import { syncPendingRefunds } from "@/lib/refunds";
 import { processPendingNotifications } from "@/lib/notifications";
 import { requireAdminApi } from "@/lib/session";
@@ -35,6 +36,10 @@ export async function GET() {
       console.error("[admin] expiry failed", error);
     });
 
+    await expireUnusedTickets({ limit: 50 }).catch((error) => {
+      console.error("[admin] ticket expiry failed", error);
+    });
+
     // One of the lazy dispatch points for queued order notifications.
     await processPendingNotifications({ limit: 10 }).catch((error) => {
       console.error("[admin] notification dispatch failed", error);
@@ -51,6 +56,7 @@ export async function GET() {
             id: true,
             slug: true,
             name: true,
+            kind: true,
             location: true,
             isOpen: true,
             prepMinutes: true,

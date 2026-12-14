@@ -61,6 +61,7 @@ export async function POST(request: Request) {
       data: {
         slug,
         name: body.name,
+        kind: body.kind,
         location: body.location,
         prepMinutes: body.prepMinutes,
         isOpen: true,

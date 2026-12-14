@@ -1,6 +1,6 @@
 import type { Prisma } from "@prisma/client";
 import { getDb } from "@/lib/db";
-import { getFeatureDelivery, getFeatureSplit, getAppUrl } from "@/lib/env";
+import { getFeatureDelivery, getFeatureSplit, getFeatureTickets, getAppUrl } from "@/lib/env";
 import { resolveDeliveryZone } from "@/lib/delivery";
 import { getPlatformFeeKobo } from "@/lib/settings";
 import { newDeliveryCode, newOrderReference, newPickupCode } from "@/lib/ids";
@@ -129,6 +129,18 @@ export async function createOrderWithCheckout(
       splitFellBack: false,
     };
   }
+  const transport = vendor.kind === "TRANSPORT";
+  if (transport && !getFeatureTickets()) {
+    return {
+      ok: false,
+      orderReference: null,
+      paymentRedirectUrl: null,
+      orderId: null,
+      error: "Ticket sales are paused right now.",
+      splitUsed: false,
+      splitFellBack: false,
+    };
+  }
   const availability = kitchenAvailability(vendor);
   if (!availability.open) {
     return {
@@ -136,13 +148,24 @@ export async function createOrderWithCheckout(
       orderReference: null,
       paymentRedirectUrl: null,
       orderId: null,
-      error: `This kitchen is closed right now. ${availability.reason ?? ""}`.trim(),
+      error: `${transport ? "Ticket sales are paused" : "This kitchen is closed"} right now. ${availability.reason ?? ""}`.trim(),
       splitUsed: false,
       splitFellBack: false,
     };
   }
 
   const wantsDelivery = input.fulfilment === "DELIVERY";
+  if (transport && wantsDelivery) {
+    return {
+      ok: false,
+      orderReference: null,
+      paymentRedirectUrl: null,
+      orderId: null,
+      error: "Tickets are collected at boarding, not delivered. Choose a route instead.",
+      splitUsed: false,
+      splitFellBack: false,
+    };
+  }
   if (wantsDelivery && !getFeatureDelivery()) {
     return {
       ok: false,
@@ -301,9 +324,13 @@ export async function createOrderWithCheckout(
             platformFeeKobo,
             totalKobo,
             pickupCode: attemptCode,
-            pickupSlot: input.pickupSlot,
-            specialInstructions: input.specialInstructions?.trim() || null,
-            collectorName: input.collectorName?.trim() || null,
+            pickupSlot: transport ? "Today" : input.pickupSlot,
+            specialInstructions: transport
+              ? null
+              : input.specialInstructions?.trim() || null,
+            collectorName: transport
+              ? null
+              : input.collectorName?.trim() || null,
             fulfilment: wantsDelivery ? "DELIVERY" : "PICKUP",
             deliveryZoneId: deliveryZone?.id ?? null,
             deliveryZoneName: deliveryZone?.name ?? null,
@@ -403,12 +430,15 @@ export async function createOrderWithCheckout(
     lastName: names.lastName,
     phoneNumber: input.customerPhone,
     redirectUrl: `${getAppUrl()}/o/${created.reference}`,
-    description: `Nosh order from ${vendor.name}`,
+    description: transport
+      ? `Nosh ticket from ${vendor.name}`
+      : `Nosh order from ${vendor.name}`,
     checkoutTitle: `Nosh · ${vendor.name}`,
     metadata: {
       orderReference: created.reference,
       vendorId: vendor.id,
       vendorSlug: vendor.slug,
+      kind: vendor.kind,
       fulfilment: wantsDelivery ? "DELIVERY" : "PICKUP",
     },
   };

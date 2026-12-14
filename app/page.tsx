@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { MyOrders } from "@/components/my-orders";
 import { getDb } from "@/lib/db";
+import { getFeatureTickets } from "@/lib/env";
 import { kitchenAvailability } from "@/lib/order-policy";
 import { formatNaira } from "@/lib/money";
 import { formatTimeLagos } from "@/lib/time";
@@ -26,22 +27,37 @@ interface VendorCard {
   }>;
 }
 
-async function loadVendors(): Promise<{ vendors: VendorCard[]; error: string | null }> {
+async function loadVendors(): Promise<{
+  vendors: VendorCard[];
+  transports: VendorCard[];
+  error: string | null;
+}> {
   try {
-    const vendors = await getDb().vendor.findMany({
-      orderBy: [{ isOpen: "desc" }, { name: "asc" }],
-      include: {
-        menuItems: {
-          where: { available: true },
-          orderBy: [{ sortOrder: "asc" }, { name: "asc" }],
-          take: 4,
-        },
-      },
-    });
-    return { vendors, error: null };
+    const db = getDb();
+    const menuPreview = {
+      where: { available: true },
+      orderBy: [{ sortOrder: "asc" as const }, { name: "asc" as const }],
+      take: 4,
+    };
+    const [vendors, transports] = await Promise.all([
+      db.vendor.findMany({
+        where: { kind: "KITCHEN" },
+        orderBy: [{ isOpen: "desc" }, { name: "asc" }],
+        include: { menuItems: menuPreview },
+      }),
+      getFeatureTickets()
+        ? db.vendor.findMany({
+            where: { kind: "TRANSPORT" },
+            orderBy: [{ isOpen: "desc" }, { name: "asc" }],
+            include: { menuItems: menuPreview },
+          })
+        : Promise.resolve([]),
+    ]);
+    return { vendors, transports, error: null };
   } catch (error) {
     return {
       vendors: [],
+      transports: [],
       error:
         error instanceof Error
           ? error.message
@@ -51,7 +67,7 @@ async function loadVendors(): Promise<{ vendors: VendorCard[]; error: string | n
 }
 
 export default async function HomePage() {
-  const { vendors, error } = await loadVendors();
+  const { vendors, transports, error } = await loadVendors();
   const openCount = vendors.filter((vendor) => kitchenAvailability(vendor).open).length;
 
   return (
@@ -159,6 +175,78 @@ export default async function HomePage() {
       </section>
 
       <MyOrders />
+
+      {transports.length > 0 ? (
+        <section className="shell mt-12 scroll-mt-20" id="shuttle">
+          <div className="overflow-hidden rounded-3xl border border-gold/30 bg-gold/[0.07]">
+            <div className="grid gap-6 p-6 sm:p-8 md:grid-cols-[1fr_1.1fr] md:items-center">
+              <div>
+                <p className="eyebrow flex items-center gap-2 text-[#7c5c1d]">
+                  <span className="h-1.5 w-1.5 rounded-full bg-gold" />
+                  Getting around campus
+                </p>
+                <h2 className="mt-2 text-3xl text-forest sm:text-4xl">
+                  Shuttle tickets
+                </h2>
+                <p className="mt-3 max-w-md text-sm leading-6 text-ink/60">
+                  Fixed-price campus routes. Pay with Novac, show the ticket
+                  code when you board, and an unused ticket is refunded
+                  automatically after the day ends.
+                </p>
+              </div>
+              <div className="space-y-3">
+                {transports.map((transport) => {
+                  const open = kitchenAvailability(transport).open;
+                  return (
+                    <Link
+                      key={transport.id}
+                      href={`/v/${transport.slug}`}
+                      className="group flex flex-col gap-3 rounded-2xl border border-ink/10 bg-white/70 p-5 no-underline transition hover:border-gold/50 sm:flex-row sm:items-center sm:justify-between"
+                    >
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <h3 className="text-lg text-forest">{transport.name}</h3>
+                          <span
+                            className={
+                              open
+                                ? "pill border-leaf/30 bg-leaf/10 text-forest"
+                                : "pill border-ink/15 bg-ink/5 text-ink/45"
+                            }
+                          >
+                            {open ? "On sale" : "Paused"}
+                          </span>
+                        </div>
+                        <p className="mt-1 text-xs text-ink/50">
+                          {transport.location}
+                          {transport.menuItems.length > 0
+                            ? ` · from ${formatNaira(
+                                Math.min(
+                                  ...transport.menuItems.map(
+                                    (item) => item.priceKobo
+                                  )
+                                )
+                              )}`
+                            : ""}
+                        </p>
+                        {transport.menuItems.length > 0 ? (
+                          <p className="mt-2 truncate text-[11px] text-ink/45">
+                            {transport.menuItems
+                              .map((item) => item.name)
+                              .join(" · ")}
+                          </p>
+                        ) : null}
+                      </div>
+                      <span className="shrink-0 text-xs font-semibold text-forest group-hover:text-clay">
+                        Buy a ticket →
+                      </span>
+                    </Link>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+        </section>
+      ) : null}
 
       <section id="kitchens" className="shell scroll-mt-20">
         <div className="flex flex-wrap items-end justify-between gap-4 border-t border-ink/10 pt-10">

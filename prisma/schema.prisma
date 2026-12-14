@@ -98,6 +98,11 @@ enum StaffRole {
   STAFF
 }
 
+enum VendorKind {
+  KITCHEN
+  TRANSPORT
+}
+
 enum NotificationStatus {
   PENDING
   PROCESSING
@@ -107,11 +112,12 @@ enum NotificationStatus {
 }
 
 model Vendor {
-  id                  String   @id @default(cuid())
-  slug                String   @unique
+  id                  String     @id @default(cuid())
+  slug                String     @unique
   name                String
+  kind                VendorKind @default(KITCHEN)
   location            String
-  isOpen              Boolean  @default(true)
+  isOpen              Boolean    @default(true)
   prepMinutes         Int      @default(15)
   opensAtMinutes      Int?
   closesAtMinutes     Int?
@@ -131,6 +137,7 @@ model Vendor {
   deliveryZones DeliveryZone[]
 
   @@index([isOpen])
+  @@index([kind, isOpen])
 }
 
 model MenuItem {

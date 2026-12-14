@@ -3,6 +3,7 @@ import { autoRejectStaleOrders } from "@/lib/auto-reject";
 import { getCronSecret } from "@/lib/env";
 import { expireUncollectedOrders } from "@/lib/expiry";
 import { processPendingNotifications } from "@/lib/notifications";
+import { expireUnusedTickets } from "@/lib/tickets";
 
 export const dynamic = "force-dynamic";
 
@@ -26,6 +27,7 @@ async function run(request: Request) {
   }
   const results = await autoRejectStaleOrders({ limit: 100 });
   const expiredOrders = await expireUncollectedOrders({ limit: 100 }).catch(() => []);
+  const expiredTickets = await expireUnusedTickets({ limit: 100 }).catch(() => []);
   const notifications = await processPendingNotifications({ limit: 25 }).catch(
     (error) => {
       console.error("[cron] notification dispatch failed", error);
@@ -37,6 +39,7 @@ async function run(request: Request) {
     processed: results.length,
     results,
     expired: expiredOrders.length,
+    ticketsExpired: expiredTickets.length,
     notificationsProcessed: notifications.length,
   });
 }
