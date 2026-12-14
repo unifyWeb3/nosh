@@ -5,6 +5,11 @@ import {
   readSessionToken,
   type SessionPayload,
 } from "@/lib/auth";
+import {
+  deleteVendorSessionByToken,
+  resolveVendorSession,
+  type ActiveVendorSession,
+} from "@/lib/staff-auth";
 
 export const ADMIN_COOKIE = "nosh_admin";
 export const VENDOR_COOKIE = "nosh_vendor";
@@ -25,11 +30,7 @@ export async function setAdminSession(): Promise<void> {
   (await cookies()).set(ADMIN_COOKIE, token, cookieOptions());
 }
 
-export async function setVendorSession(vendorId: string): Promise<void> {
-  const token = createSessionToken(
-    { kind: "vendor", vendorId },
-    SESSION_TTL_SECONDS
-  );
+export async function setVendorSession(token: string): Promise<void> {
   (await cookies()).set(VENDOR_COOKIE, token, cookieOptions());
 }
 
@@ -38,6 +39,8 @@ export async function clearAdminSession(): Promise<void> {
 }
 
 export async function clearVendorSession(): Promise<void> {
+  const token = (await cookies()).get(VENDOR_COOKIE)?.value;
+  await deleteVendorSessionByToken(token).catch(() => undefined);
   (await cookies()).delete(VENDOR_COOKIE);
 }
 
@@ -47,10 +50,9 @@ export async function adminSession(): Promise<SessionPayload | null> {
   return session?.kind === "admin" ? session : null;
 }
 
-export async function vendorSession(): Promise<SessionPayload | null> {
+export async function vendorSession(): Promise<ActiveVendorSession | null> {
   const token = (await cookies()).get(VENDOR_COOKIE)?.value;
-  const session = readSessionToken(token);
-  return session?.kind === "vendor" && session.vendorId ? session : null;
+  return resolveVendorSession(token);
 }
 
 export async function requireAdminApi(): Promise<SessionPayload> {
@@ -61,10 +63,10 @@ export async function requireAdminApi(): Promise<SessionPayload> {
   return session;
 }
 
-export async function requireVendorApi(): Promise<SessionPayload & { vendorId: string }> {
+export async function requireVendorApi(): Promise<ActiveVendorSession> {
   const session = await vendorSession();
-  if (!session?.vendorId) {
+  if (!session) {
     throw new ApiError(401, "Vendor login required.", "UNAUTHORIZED");
   }
-  return session as SessionPayload & { vendorId: string };
+  return session;
 }

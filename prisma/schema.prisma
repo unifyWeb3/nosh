@@ -78,6 +78,11 @@ enum NotificationEvent {
   EXPIRED
 }
 
+enum StaffRole {
+  OWNER
+  STAFF
+}
+
 enum NotificationStatus {
   PENDING
   PROCESSING
@@ -106,6 +111,8 @@ model Vendor {
   menuItems MenuItem[]
   orders    Order[]
   payouts   Payout[]
+  staffLinks VendorStaffVendor[]
+  staffSessions VendorSession[]
 
   @@index([isOpen])
 }
@@ -169,6 +176,45 @@ model Order {
   @@index([vendorId, status, createdAt])
   @@index([status, paidAt])
   @@index([payoutId])
+}
+
+model VendorStaff {
+  id        String     @id @default(cuid())
+  name      String
+  phone     String     @unique
+  pinHash   String
+  role      StaffRole  @default(STAFF)
+  createdAt DateTime   @default(now())
+  updatedAt DateTime   @updatedAt
+
+  links    VendorStaffVendor[]
+  sessions VendorSession[]
+}
+
+model VendorStaffVendor {
+  staffId  String
+  vendorId String
+  staff    VendorStaff @relation(fields: [staffId], references: [id], onDelete: Cascade)
+  vendor   Vendor      @relation(fields: [vendorId], references: [id], onDelete: Cascade)
+  createdAt DateTime    @default(now())
+
+  @@id([staffId, vendorId])
+  @@index([vendorId])
+}
+
+model VendorSession {
+  id             String      @id @default(cuid())
+  tokenHash      String      @unique
+  staffId        String
+  staff          VendorStaff @relation(fields: [staffId], references: [id], onDelete: Cascade)
+  activeVendorId String
+  activeVendor   Vendor      @relation(fields: [activeVendorId], references: [id], onDelete: Cascade)
+  expiresAt      DateTime
+  createdAt      DateTime    @default(now())
+
+  @@index([staffId])
+  @@index([activeVendorId])
+  @@index([expiresAt])
 }
 
 model Payment {

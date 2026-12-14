@@ -281,6 +281,59 @@ async function main(): Promise<void> {
     console.log(`  ${seed.name}: ${menuItems.length} menu items`);
   }
 
+  // Demo staff accounts. Phone numbers and the shared demo PIN are listed
+  // only in the README demo section, never printed by this script.
+  const demoNames: Record<string, string> = {
+    "mama-put": "Mama Put Owner",
+    "suya-spot": "Suya Spot Owner",
+    "green-bowl": "Green Bowl Owner",
+  };
+  const demoPhones: Record<string, string> = {
+    "mama-put": "08000000001",
+    "suya-spot": "08000000002",
+    "green-bowl": "08000000003",
+  };
+  for (const entry of vendors) {
+    const staff = await prisma.vendorStaff.upsert({
+      where: { phone: demoPhones[entry.vendor.slug] },
+      update: {},
+      create: {
+        name: demoNames[entry.vendor.slug],
+        phone: demoPhones[entry.vendor.slug],
+        pinHash: hashPin(DEMO_PIN),
+        role: "OWNER",
+      },
+      select: { id: true },
+    });
+    await prisma.vendorStaffVendor.upsert({
+      where: {
+        staffId_vendorId: { staffId: staff.id, vendorId: entry.vendor.id },
+      },
+      update: {},
+      create: { staffId: staff.id, vendorId: entry.vendor.id },
+    });
+  }
+  const demoOwner = await prisma.vendorStaff.upsert({
+    where: { phone: "08000000009" },
+    update: {},
+    create: {
+      name: "Nosh Demo Owner",
+      phone: "08000000009",
+      pinHash: hashPin(DEMO_PIN),
+      role: "OWNER",
+    },
+    select: { id: true },
+  });
+  for (const entry of vendors) {
+    await prisma.vendorStaffVendor.upsert({
+      where: {
+        staffId_vendorId: { staffId: demoOwner.id, vendorId: entry.vendor.id },
+      },
+      update: {},
+      create: { staffId: demoOwner.id, vendorId: entry.vendor.id },
+    });
+  }
+
   // Six past collected orders per kitchen, spread over the last few days.
   const createdOrders: Array<{
     id: string;
@@ -451,7 +504,7 @@ async function main(): Promise<void> {
   console.log("");
   console.log("Demo ready.");
   console.log(`  Student homes: /v/mama-put, /v/suya-spot, /v/green-bowl`);
-  console.log(`  Vendor console: /vendor: PIN ${DEMO_PIN}`);
+  console.log("  Vendor console: /vendor/login");
   console.log("  Admin console: /admin: use ADMIN_PASSWORD from the environment");
 }
 

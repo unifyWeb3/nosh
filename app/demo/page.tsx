@@ -79,7 +79,7 @@ const JUDGE_STEPS = [
   },
   {
     title: "Accept as the kitchen",
-    body: "Sign in to /vendor with a seeded kitchen and PIN 123456. Accept, mark ready, then type the student's pickup code to collect. The console poll is 5 seconds and chimes on a new order.",
+    body: "Sign in to /vendor/login with a seeded staff phone and PIN 123456. Accept, mark ready, then type the student's pickup code to collect. The console poll is 5 seconds and chimes on a new order.",
   },
   {
     title: "Let the 10-minute rule work",
@@ -196,7 +196,8 @@ export default async function DemoPage() {
               </h2>
             </div>
             <p className="text-xs text-ink/45">
-              Every seeded kitchen uses PIN <span className="font-mono">123456</span>.
+              Seeded staff phones are listed in the README. Every account uses
+              PIN <span className="font-mono">123456</span>.
             </p>
           </div>
           <div className="mt-5 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
@@ -274,7 +275,7 @@ export default async function DemoPage() {
                 <tr>
                   <td className="font-semibold">Vendor</td>
                   <td className="text-xs text-ink/55">
-                    <span className="font-mono">/vendor</span> · kitchen dropdown
+                    <span className="font-mono">/vendor/login</span> · staff phone
                     + PIN <span className="font-mono">123456</span>
                   </td>
                 </tr>

@@ -47,6 +47,8 @@ interface DashboardData {
     ratingAverage: number | null;
     ratingCount: number;
   };
+  staff: { name: string; role: string };
+  kitchens: Array<{ id: string; slug: string; name: string }>;
   orders: OrderView[];
   payouts: Array<{
     id: string;
@@ -125,12 +127,6 @@ function playUrgencyChime(level: "warn" | "critical") {
 }
 
 export function VendorConsole() {
-  const [vendors, setVendors] = useState<VendorSummary[]>([]);
-  const [vendorSlug, setVendorSlug] = useState("");
-  const [pin, setPin] = useState("");
-  const [loginError, setLoginError] = useState<string | null>(null);
-  const [loggingIn, setLoggingIn] = useState(false);
-
   const [data, setData] = useState<DashboardData | null>(null);
   const [loading, setLoading] = useState(true);
   const [sessionExpired, setSessionExpired] = useState(false);
@@ -147,19 +143,6 @@ export function VendorConsole() {
   const alertedUrgency = useRef<Set<string>>(new Set());
   const soundRef = useRef(soundOn);
   soundRef.current = soundOn;
-
-  useEffect(() => {
-    fetch("/api/vendors")
-      .then((response) => (response.ok ? response.json() : { vendors: [] }))
-      .then((payload: { vendors?: VendorSummary[] }) => {
-        const list = payload.vendors ?? [];
-        setVendors(list);
-        if (list.length > 0) {
-          setVendorSlug((current) => current || list[0].slug);
-        }
-      })
-      .catch(() => setVendors([]));
-  }, []);
 
   const applyData = useCallback((next: DashboardData) => {
     setData(next);
@@ -184,8 +167,7 @@ export function VendorConsole() {
           cache: "no-store",
         });
         if (response.status === 401) {
-          setSessionExpired(true);
-          setData(null);
+          window.location.assign("/vendor/login");
           return;
         }
         if (!response.ok) return;
@@ -253,38 +235,25 @@ export function VendorConsole() {
     }
   }, [data, now, load]);
 
-  async function login(event: React.FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    setLoggingIn(true);
-    setLoginError(null);
-    try {
-      const response = await fetch("/api/vendor/login", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ vendorSlug, pin }),
-      });
-      const payload = (await response.json().catch(() => ({}))) as {
-        error?: string;
-      };
-      if (!response.ok) {
-        setLoginError(payload.error ?? "Could not sign in.");
-        return;
-      }
-      setPin("");
-      seenPaid.current = null;
-      await load(true);
-    } catch {
-      setLoginError("Network error. Try again.");
-    } finally {
-      setLoggingIn(false);
-    }
-  }
-
   async function logout() {
     await fetch("/api/vendor/logout", { method: "POST" }).catch(() => undefined);
-    setData(null);
-    setSessionExpired(true);
+    window.location.assign("/vendor/login");
+  }
+
+  async function switchKitchen(vendorId: string) {
+    if (!data || vendorId === data.vendor.id) return;
+    setActionError(null);
+    const response = await fetch("/api/vendor/switch", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ vendorId }),
+    }).catch(() => null);
+    if (!response?.ok) {
+      setActionError("Could not switch kitchen. Sign in again.");
+      return;
+    }
     seenPaid.current = null;
+    await load(true);
   }
 
   async function act(orderId: string, action: "accept" | "ready" | "reject") {
@@ -401,94 +370,16 @@ export function VendorConsole() {
 
   if (!data) {
     return (
-      <div className="shell flex min-h-[70vh] items-center py-12">
-        <div className="mx-auto grid w-full max-w-4xl gap-8 md:grid-cols-[1.1fr_1fr] md:items-center">
-          <div>
-            <p className="eyebrow">Vendor console</p>
-            <h1 className="mt-3 text-balance text-4xl text-forest sm:text-5xl">
-              The kitchen side of Nosh.
-            </h1>
-            <p className="mt-4 max-w-md text-sm leading-6 text-ink/65">
-              Paid orders arrive here after Novac Verify. Accept within 10
-              minutes, mark ready, and collect with the student&apos;s code. The
-              page refreshes every five seconds and chimes on a new order.
-            </p>
-            <ul className="mt-6 space-y-2 text-sm text-ink/60">
-              <li>· No payment confirmation, no ticket.</li>
-              <li>· Unaccepted orders refund automatically after 10 minutes.</li>
-              <li>· Collected subtotals settle in the daily payout batch.</li>
-            </ul>
-          </div>
-
-          <div className="card p-6 sm:p-8">
-            <h2 className="text-xl text-forest">Sign in</h2>
-            <p className="mt-1 text-xs text-ink/45">
-              Choose your kitchen and enter the six-digit PIN.
-            </p>
-            {sessionExpired ? (
-              <p className="mt-4 rounded-xl border border-gold/30 bg-gold/10 p-3 text-xs text-[#7c5c1d]">
-                Session ended. Sign in again to keep the console open.
-              </p>
-            ) : null}
-            <form onSubmit={login} className="mt-5 space-y-4">
-              <div>
-                <label className="label" htmlFor="vendor-slug">
-                  Kitchen
-                </label>
-                <select
-                  id="vendor-slug"
-                  className="field"
-                  value={vendorSlug}
-                  onChange={(event) => setVendorSlug(event.target.value)}
-                  required
-                >
-                  {vendors.length === 0 ? (
-                    <option value="">No kitchens loaded, run the seed</option>
-                  ) : (
-                    vendors.map((vendor) => (
-                      <option key={vendor.id} value={vendor.slug}>
-                        {vendor.name}
-                      </option>
-                    ))
-                  )}
-                </select>
-              </div>
-              <div>
-                <label className="label" htmlFor="pin">
-                  PIN
-                </label>
-                <input
-                  id="pin"
-                  className="field font-mono tracking-[0.3em]"
-                  value={pin}
-                  onChange={(event) =>
-                    setPin(event.target.value.replace(/\D/g, "").slice(0, 6))
-                  }
-                  inputMode="numeric"
-                  autoComplete="one-time-code"
-                  placeholder="••••••"
-                  required
-                  pattern="\d{6}"
-                />
-              </div>
-              {loginError ? (
-                <p className="rounded-xl border border-clay/30 bg-clay/5 p-3 text-xs text-clay">
-                  {loginError}
-                </p>
-              ) : null}
-              <button
-                type="submit"
-                className="btn-primary w-full"
-                disabled={loggingIn || !vendorSlug}
-              >
-                {loggingIn ? "Signing in…" : "Open the console"}
-              </button>
-            </form>
-            <p className="mt-4 text-[11px] leading-5 text-ink/40">
-              Demo kitchens use PIN <span className="font-mono">123456</span>.
-              See the <Link href="/demo">demo guide</Link>.
-            </p>
-          </div>
+      <div className="shell flex min-h-[60vh] items-center py-12">
+        <div className="card mx-auto w-full max-w-md p-6 text-center">
+          <p className="eyebrow">Vendor console</p>
+          <h1 className="mt-2 text-2xl text-forest">Opening your kitchen</h1>
+          <p className="mt-2 text-sm text-ink/55">
+            Loading the latest tickets. If this does not clear, sign in again.
+          </p>
+          <Link href="/vendor/login" className="btn-ghost mt-5 inline-flex no-underline">
+            Go to sign in
+          </Link>
         </div>
       </div>
     );
@@ -501,7 +392,7 @@ export function VendorConsole() {
           <p className="eyebrow">Vendor console</p>
           <h1 className="mt-1 text-3xl text-forest">{data.vendor.name}</h1>
           <p className="mt-1 text-sm text-ink/50">
-            {data.vendor.location}
+            {data.staff.name} · {data.vendor.location}
             {data.stats.ratingCount > 0 && data.stats.ratingAverage !== null ? (
               <>
                 {" "}·{" "}
@@ -515,6 +406,22 @@ export function VendorConsole() {
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          {data.kitchens.length > 1 ? (
+            <label className="flex items-center gap-2 text-xs text-ink/50">
+              <span className="sr-only">Switch kitchen</span>
+              <select
+                className="field w-auto py-1 text-xs"
+                value={data.vendor.id}
+                onChange={(event) => void switchKitchen(event.target.value)}
+              >
+                {data.kitchens.map((kitchen) => (
+                  <option key={kitchen.id} value={kitchen.id}>
+                    {kitchen.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+          ) : null}
           <span className="pill border-leaf/30 bg-leaf/10 text-forest">
             <span className="h-1.5 w-1.5 rounded-full bg-leaf live-dot" />
             Polling every 5s

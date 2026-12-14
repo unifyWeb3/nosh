@@ -33,13 +33,26 @@ npm run dev
 | Surface | URL | Login |
 | --- | --- | --- |
 | Student | `/` and `/v/mama-put` | none |
-| Vendor console | `/vendor` | kitchen dropdown + PIN `123456` |
+| Vendor staff console | `/vendor/login` | staff phone + PIN `123456` |
 | Admin console | `/admin` | `ADMIN_PASSWORD` from the environment |
 | Demo guide | `/demo` | none |
 | Health | `/api/health` | none |
 
 Seeded kitchens: **Mama Put Kitchen** (`/v/mama-put`), **Suya Spot**
 (`/v/suya-spot`) and **Green Bowl** (`/v/green-bowl`).
+
+Demo staff accounts, test mode only. Every account uses PIN `123456`:
+
+| Kitchen | Phone |
+| --- | --- |
+| Mama Put Kitchen | `08000000001` |
+| Suya Spot | `08000000002` |
+| Green Bowl | `08000000003` |
+| All three kitchens (multi-kitchen owner) | `08000000009` |
+
+Sign in at `/vendor/login`. Sessions last 12 hours. Use **Sign out** before
+handing the phone to another kitchen, or use **Switch kitchen** when the owner
+account is linked to more than one.
 
 Each seeded kitchen has five items, six past collected orders and its payout
 account. Menus have search, category chips, per-item **Customize** options
@@ -60,7 +73,8 @@ real transfer was made for demo data.
 3. Confirm the order turns `PAID` only with a matching reference, amount and
    currency. The order page shows the Novac status, channel and verification
    time.
-4. Sign in at `/vendor` as Mama Put with `123456`. The ticket shows modifiers
+4. Sign in at `/vendor/login` as Mama Put with phone `08000000001` and PIN
+   `123456`. The ticket shows modifiers
    and the student’s preference note. Accept, mark ready, and collect with
    the student's six-character code. The console polls every five seconds,
    chimes on a new paid order, and shows a live countdown that turns amber at
@@ -342,7 +356,7 @@ app/
   page.tsx                    landing / kitchens
   v/[slug]/                   menu + cart + checkout form
   o/[reference]/              student ticket, pickup code and timeline
-  vendor/                     PIN login, live order board, collect
+  vendor/                     staff phone+PIN login, server sessions, live board
   admin/                      menus, refunds, payouts, settings
   demo/                       judge guide and seeded logins
   api/
@@ -386,7 +400,8 @@ Key data rules:
 
 ## Security notes
 
-- Vendor PINs are hashed with scrypt; sessions are HMAC-signed httpOnly cookies.
+- Staff PINs are hashed with scrypt. A vendor session is a server-side row
+  behind an httpOnly, secure, sameSite=lax cookie; sign out deletes the row.
 - Admin uses one password (`ADMIN_PASSWORD`) with a signed session; there is no
   user table by design.
 - Webhook payloads are never trusted; Verify is authoritative.

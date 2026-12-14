@@ -6,6 +6,11 @@ import { formatNaira, nairaToKobo } from "@/lib/money";
 import { minutesToTimeInput, parseTimeInput } from "@/lib/order-policy";
 import { formatDateTimeLagos, formatTimeLagos } from "@/lib/time";
 import type { OrderView } from "@/components/order-tracker";
+import {
+  AdminStaffPanel,
+  type SessionRow,
+  type StaffRow,
+} from "@/components/admin-staff";
 
 interface MenuItem {
   id: string;
@@ -87,6 +92,8 @@ interface Overview {
     totalVendors: number;
   };
   vendors: AdminVendor[];
+  staff: StaffRow[];
+  sessions: SessionRow[];
   orders: OrderView[];
   payouts: PayoutRow[];
   platformFee: { kobo: number; label: string; source: string };
@@ -658,6 +665,21 @@ export function AdminConsole() {
 
       {tab === "kitchens" ? (
         <section className="mt-6 space-y-6">
+          <AdminStaffPanel
+            staff={data.staff}
+            sessions={data.sessions}
+            vendors={data.vendors.map((vendor) => ({
+              id: vendor.id,
+              name: vendor.name,
+              slug: vendor.slug,
+            }))}
+            onChanged={async (message) => {
+              setNotice(message);
+              await load(false);
+            }}
+            onError={(message) => setError(message)}
+          />
+
           <CreateVendorForm
             banks={banks}
             onCreated={async (message) => {

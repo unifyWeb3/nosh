@@ -1,40 +1,39 @@
 import { NextResponse } from "next/server";
-import { jsonError, readJson, ApiError } from "@/lib/api";
-import { verifyPin } from "@/lib/auth";
-import { getDb } from "@/lib/db";
-import { rateLimit, requestIp } from "@/lib/rate-limit";
+import { ApiError, jsonError, readJson } from "@/lib/api";
 import { setVendorSession } from "@/lib/session";
-import { vendorLoginSchema } from "@/lib/validation";
+import {
+  authenticateVendorStaff,
+  createVendorSession,
+  ensureDemoStaff,
+} from "@/lib/staff-auth";
+import { staffLoginSchema } from "@/lib/validation";
 
 export const dynamic = "force-dynamic";
 
 export async function POST(request: Request) {
   try {
-    const body = vendorLoginSchema.parse(await readJson(request));
-    const ip = requestIp(request);
-    const limit = rateLimit(`vendor-login:${ip}:${body.vendorSlug}`, {
-      limit: 8,
-      windowMs: 10 * 60 * 1000,
+    const body = staffLoginSchema.parse(await readJson(request));
+    // Demo staff for seeded kitchens are created on first use in test mode.
+    await ensureDemoStaff().catch((error) => {
+      console.error("[vendor-login] demo staff seed failed", error);
     });
-    if (!limit.allowed) {
+
+    const result = await authenticateVendorStaff(body.phone, body.pin);
+    if (!result.ok) {
       throw new ApiError(
-        429,
-        `Too many PIN attempts. Try again in ${limit.retryAfterSeconds}s.`,
-        "RATE_LIMITED"
+        result.code === "RATE_LIMITED" ? 429 : 401,
+        result.error,
+        result.code
       );
     }
 
-    const vendor = await getDb().vendor.findUnique({
-      where: { slug: body.vendorSlug },
-      select: { id: true, slug: true, name: true, pinHash: true },
-    });
-    if (!vendor || !verifyPin(body.pin, vendor.pinHash)) {
-      throw new ApiError(401, "Wrong PIN. Try again.", "BAD_PIN");
-    }
-
-    await setVendorSession(vendor.id);
+    const session = await createVendorSession(result.staffId, result.vendorId);
+    await setVendorSession(session.token);
     return NextResponse.json({
-      vendor: { id: vendor.id, slug: vendor.slug, name: vendor.name },
+      ok: true,
+      staff: { name: result.staffName, role: result.role },
+      vendorId: result.vendorId,
+      kitchens: result.kitchens,
     });
   } catch (error) {
     return jsonError(error);

@@ -47,9 +47,28 @@ export const adminLoginSchema = z.object({
   password: z.string().min(1).max(200),
 });
 
-export const vendorLoginSchema = z.object({
-  vendorSlug: z.string().trim().min(1).max(80),
+export const staffLoginSchema = z.object({
+  phone: phoneSchema,
   pin: z.string().regex(/^\d{6}$/, "PIN must be 6 digits."),
+});
+
+export const staffCreateSchema = z.object({
+  name: z.string().trim().min(2).max(80),
+  phone: phoneSchema,
+  pin: z.string().regex(/^\d{6}$/, "PIN must be 6 digits."),
+  role: z.enum(["OWNER", "STAFF"]).default("STAFF"),
+  vendorIds: z.array(z.string().trim().min(1)).min(1).max(20),
+});
+
+export const staffUpdateSchema = z.object({
+  name: z.string().trim().min(2).max(80).optional(),
+  pin: z.string().regex(/^\d{6}$/, "PIN must be 6 digits.").optional(),
+  role: z.enum(["OWNER", "STAFF"]).optional(),
+  vendorIds: z.array(z.string().trim().min(1)).min(1).max(20).optional(),
+});
+
+export const vendorSwitchSchema = z.object({
+  vendorId: z.string().trim().min(1),
 });
 
 export const vendorActionSchema = z.object({

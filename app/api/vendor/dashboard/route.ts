@@ -117,6 +117,8 @@ export async function GET() {
     const yesterdayTakingsKobo = yesterdayAgg._sum.subtotalKobo ?? 0;
 
     return NextResponse.json({
+      staff: { name: session.staffName, role: session.role },
+      kitchens: session.kitchens,
       vendor: {
         id: vendor.id,
         slug: vendor.slug,

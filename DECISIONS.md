@@ -333,6 +333,10 @@ therefore stays the default and only flow; the conditional
    Prisma migrations and the production build runs `prisma migrate deploy`;
    older local databases may still have been created with `db push`.
 
+| 58 | Vendor access is a `VendorStaff` account (name, phone, scrypt PIN, OWNER or STAFF) linked to one or more kitchens. `/vendor/login` takes phone and PIN and creates a server-side `VendorSession` row behind an opaque httpOnly cookie; sign out deletes the row. Five failed PINs for a phone block further tries for 15 minutes. | The old slug plus PIN cookie stuck to the browser, so testing a second kitchen on one phone required clearing cache. Server sessions make Sign out real, let an owner switch kitchens in place, and end a person's sessions immediately when an admin resets their PIN. |
+| 59 | Admin manages staff accounts from the overview: create, reset PIN, and end one or all sessions per person. Reset and delete end sessions in the same transaction. Reject actions verify the order belongs to the active kitchen. | A PIN reset that leaves old sessions alive is not a reset. The ownership check closes the gap where a staff cookie for one kitchen could act on another kitchen's order id. |
+| 60 | Seeded demo staff use phones `08000000001` to `08000000003`, plus `08000000009` as a multi-kitchen owner, all PIN `123456`. They are listed only in the README demo section and provisioned lazily in Novac test mode, so a database seeded before staff existed still gets them. The seed script creates them for local demos. | Judges need accounts; live mode must never ship a known PIN. Lazy test-mode provisioning covers the production database without re-seeding it. |
+
 ## Git checkpoints
 
 The two requested checkpoint messages are used in order:

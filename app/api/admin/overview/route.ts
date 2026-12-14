@@ -43,7 +43,7 @@ export async function GET() {
     const db = getDb();
     const startOfToday = startOfDayLagos();
 
-    const [vendors, orders, payouts, paidToday, unpaid, openVendors, settingsRow, webhookEvents, notificationEvents] =
+    const [vendors, orders, payouts, paidToday, unpaid, openVendors, settingsRow, webhookEvents, notificationEvents, staff, sessions] =
       await Promise.all([
         db.vendor.findMany({
           orderBy: { name: "asc" },
@@ -126,6 +126,31 @@ export async function GET() {
             order: { select: { reference: true } },
           },
         }),
+        db.vendorStaff.findMany({
+          orderBy: { name: "asc" },
+          select: {
+            id: true,
+            name: true,
+            phone: true,
+            role: true,
+            links: {
+              select: {
+                vendor: { select: { id: true, name: true, slug: true } },
+              },
+            },
+          },
+        }),
+        db.vendorSession.findMany({
+          where: { expiresAt: { gt: new Date() } },
+          orderBy: { createdAt: "desc" },
+          select: {
+            id: true,
+            createdAt: true,
+            expiresAt: true,
+            staff: { select: { id: true, name: true, phone: true } },
+            activeVendor: { select: { id: true, name: true } },
+          },
+        }),
       ]);
 
     return NextResponse.json({
@@ -150,6 +175,23 @@ export async function GET() {
         failureReason: payout.failureReason,
         createdAt: payout.createdAt.toISOString(),
         completedAt: payout.completedAt?.toISOString() ?? null,
+      })),
+      staff: staff.map((row) => ({
+        id: row.id,
+        name: row.name,
+        phone: row.phone,
+        role: row.role,
+        kitchens: row.links.map((link) => link.vendor),
+      })),
+      sessions: sessions.map((row) => ({
+        id: row.id,
+        staffId: row.staff.id,
+        staffName: row.staff.name,
+        staffPhone: row.staff.phone,
+        vendorId: row.activeVendor.id,
+        vendorName: row.activeVendor.name,
+        createdAt: row.createdAt.toISOString(),
+        expiresAt: row.expiresAt.toISOString(),
       })),
       platformFee: {
         kobo: await getPlatformFeeKobo(),
