@@ -8,6 +8,8 @@ import {
   takeDeliveryJob,
 } from "@/lib/delivery";
 import { collectOrderByCode } from "@/lib/order-actions";
+import { orderInclude } from "@/lib/order-queries";
+import { serializeOrder } from "@/lib/order-view";
 import { createOrderWithCheckout } from "@/lib/orders";
 import { runPayouts, runRiderPayouts } from "@/lib/payouts";
 import { refundOrder } from "@/lib/refunds";
@@ -230,6 +232,27 @@ describe("rider jobs", () => {
     await expect(
       collectOrderByCode(vendor.id, order.pickupCode)
     ).rejects.toMatchObject({ code: "BAD_CODE" });
+  });
+});
+
+describe("delivery code visibility", () => {
+  it("hides the student delivery code from the kitchen view", async () => {
+    const vendor = await createTestVendor();
+    const { order } = await createTestOrder({
+      vendorId: vendor.id,
+      status: "READY",
+      fulfilment: "DELIVERY",
+      deliveryCode: "4321",
+    });
+    const full = await getDb().order.findUniqueOrThrow({
+      where: { id: order.id },
+      include: orderInclude,
+    });
+
+    expect(
+      serializeOrder(full, { includeDeliveryCode: false }).deliveryCode
+    ).toBeNull();
+    expect(serializeOrder(full).deliveryCode).toBe("4321");
   });
 });
 

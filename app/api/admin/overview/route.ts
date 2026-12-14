@@ -163,7 +163,9 @@ export async function GET() {
         totalVendors: vendors.length,
       },
       vendors,
-      orders: orders.map(serializeOrder),
+      orders: orders.map((order) =>
+        serializeOrder(order, { includeDeliveryCode: false })
+      ),
       payouts: payouts.map((payout) => ({
         id: payout.id,
         reference: payout.reference,

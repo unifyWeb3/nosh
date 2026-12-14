@@ -15,7 +15,9 @@ export async function POST(request: Request) {
     const collected = await collectOrderByCode(session.vendorId, body.code);
     const withRelations = await getOrderById(collected.id);
     return NextResponse.json({
-      order: withRelations ? serializeOrder(withRelations) : null,
+      order: withRelations
+        ? serializeOrder(withRelations, { includeDeliveryCode: false })
+        : null,
     });
   } catch (error) {
     return jsonError(error);

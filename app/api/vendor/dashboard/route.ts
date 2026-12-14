@@ -173,7 +173,9 @@ export async function GET() {
           : null,
         ratingCount: ratingAgg._count._all,
       },
-      orders: orders.map(serializeOrder),
+      orders: orders.map((order) =>
+        serializeOrder(order, { includeDeliveryCode: false })
+      ),
       payouts: payouts.map((payout) => ({
         id: payout.id,
         reference: payout.reference,

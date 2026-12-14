@@ -129,7 +129,10 @@ export function toOrderItems(itemsJson: Prisma.JsonValue): OrderItemView[] {
     .filter((item): item is OrderItemView => item !== null);
 }
 
-export function serializeOrder(order: OrderWithRelations): PublicOrderView {
+export function serializeOrder(
+  order: OrderWithRelations,
+  options: { includeDeliveryCode?: boolean } = {}
+): PublicOrderView {
   return {
     id: order.id,
     reference: order.reference,
@@ -164,7 +167,8 @@ export function serializeOrder(order: OrderWithRelations): PublicOrderView {
     deliveryFeeKobo: order.deliveryFeeKobo,
     deliveryFeeRefundedKobo: order.deliveryFeeRefundedKobo,
     deliveryLandmark: order.deliveryLandmark,
-    deliveryCode: order.deliveryCode,
+    deliveryCode:
+      options.includeDeliveryCode === false ? null : order.deliveryCode,
     deliveryKeepWaitingUntil:
       order.deliveryKeepWaitingUntil?.toISOString() ?? null,
     deliveryOffer: deliveryPickupOffer(order),

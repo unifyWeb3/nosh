@@ -29,7 +29,9 @@ export async function POST(
       });
       const updated = await getOrderById(id);
       return NextResponse.json({
-        order: updated ? serializeOrder(updated) : null,
+        order: updated
+          ? serializeOrder(updated, { includeDeliveryCode: false })
+          : null,
         refund,
       });
     }
@@ -41,7 +43,9 @@ export async function POST(
 
     const withRelations = await getOrderById(updated.id);
     return NextResponse.json({
-      order: withRelations ? serializeOrder(withRelations) : null,
+      order: withRelations
+        ? serializeOrder(withRelations, { includeDeliveryCode: false })
+        : null,
     });
   } catch (error) {
     return jsonError(error);
