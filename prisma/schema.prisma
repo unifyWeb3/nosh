@@ -177,6 +177,8 @@ model Order {
   deliveryFeeKobo          Int           @default(0)
   deliveryLandmark         String?
   deliveryCode             String?
+  deliveryCodeFailures     Int           @default(0)
+  deliveryCodeLockedUntil  DateTime?
   deliveryFeeRefundedKobo  Int           @default(0)
   deliveryKeepWaitingUntil DateTime?
   riderId                  String?
