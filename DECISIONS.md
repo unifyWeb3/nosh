@@ -385,6 +385,31 @@ Verification at this checkpoint: `npm test` 112 passing across 13 files,
 `tsc --noEmit` clean, `npm run build` clean, and a fresh `prisma migrate deploy`
 against an empty database applied all migrations.
 
+## Phase 4 to 6 live verification (2026-12-14)
+
+Production `https://nosh-oxunify.vercel.app`, Novac test mode. Phase 4 shipped
+as `366540f`, Phase 5 as `8077932`. `/api/health` returned `ok:true`, `db:ok`
+and `features.tickets:false` after each deploy. The first Phase 4 build failed
+with Prisma `P1001` (Neon unreachable from the build container) before any
+code ran; redeploying the same commit succeeded and applied the migration.
+
+| Check | Result |
+| --- | --- |
+| Guest pickup, signed-in delivery with rider, kitchen reject auto refund | Verified in the Phase 3 section above. |
+| Documented failure test card `1234567898765432` | Novac hosted checkout in test mode returned "Payment Completed" and a successful webhook, so the order `NOSH-MAMAPUT-398F0249` was genuinely PAID. This is the gateway's test behaviour, not a Nosh defect, and it means the PAYMENT_FAILED path was **not** exercised live; it is covered by unit tests only. The test order was refunded in full through the admin API (`SUCCESSFUL`, ₦2,350.00). |
+| Payout run | Admin run paid two kitchens ₦10,000.00 in total (Green Bowl 1 order, Mama Put 3 orders), status `SIMULATED` because demo bank name checks fail in test mode. |
+| Vendor sign-out then second kitchen, same cookie jar | Mama Put login, dashboard OK, sign out returned 401 on the next dashboard call, Suya Spot login in the same jar showed Suya Spot. |
+| Shuttle ticket, flag on in preview only | A preview deployment with `FEATURE_TICKETS=true` showed the "Shuttle tickets" card and `/v/oau-shuttle` (200, no delivery control). Production with the flag off returned 404 for the page and no card. Ticket `NOSH-OAUSHUTTLE-66F6930C` paid ₦250.00 (₦200 route plus ₦50 fee), became `ACCEPTED` with no kitchen step, the shuttle desk boarded it with the code (`COLLECTED`) and a second scan returned 404. |
+
+Not verified live: end-of-day ticket expiry and refund (it needs 11:58 PM
+Lagos to pass; covered by `tests/tickets.test.ts`), and the Phase 3 partial
+delivery-fee refund `NOSH-MAMAPUT-5E9C6198`, which Novac still reported
+`PENDING` an hour after submission.
+
+The shuttle operator and its staff login (`08000000004`) were created in the
+production database through the admin API. They are invisible while
+`FEATURE_TICKETS` is off.
+
 ## Git checkpoints
 
 The two requested checkpoint messages are used in order:

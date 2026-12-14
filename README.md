@@ -22,13 +22,22 @@ Nosh is a working campus ordering system with two fulfilment paths:
   batches.
 - Admin manages menus, delivery zones, riders, refunds, payout details, the
   platform fee and settlements.
+- An optional campus shuttle sells fixed-price tickets on the same payment
+  rails (off by default, `FEATURE_TICKETS`).
+
+Live (Novac test mode): <https://nosh-oxunify.vercel.app>.
+
+**Novac features used:** hosted checkout, Verify, webhooks, refunds and
+partial refunds, bank list, account name check, transfers (vendor and rider
+payouts) and virtual accounts. The endpoint table is under
+[Novac endpoints used](#novac-endpoints-used).
 
 ---
 
 ## Demo
 
-The seed is idempotent and creates three kitchens, fifteen menu items, five
-campus delivery zones, a demo rider, past collected orders and one settlement
+The seed is idempotent and creates three kitchens, fifteen menu items, a
+shuttle operator with five routes, five campus delivery zones, a demo rider, past collected orders and one settlement
 batch.
 
 ```bash
@@ -60,6 +69,7 @@ Demo staff accounts, test mode only. Every account uses PIN `123456`:
 | Suya Spot | `08000000002` |
 | Green Bowl | `08000000003` |
 | All three kitchens (multi-kitchen owner) | `08000000009` |
+| OAU Campus Shuttle (tickets, needs `FEATURE_TICKETS=true`) | `08000000004` |
 
 Sign in at `/vendor/login`. Sessions last 12 hours. Use **Sign out** before
 handing the phone to another kitchen, or use **Switch kitchen** when the owner
@@ -305,6 +315,24 @@ Rider batches:
 - Test-mode refusals are recorded as `SIMULATED`; a live failure releases the
   orders so the next batch retries them.
 
+### Shuttle tickets
+
+Behind `FEATURE_TICKETS` (default **off**). A vendor has a `kind`: `KITCHEN`
+(every existing vendor) or `TRANSPORT`. The seed creates **OAU Campus
+Shuttle** with fixed-price campus routes as items. It reuses the order,
+payment, refund and notification code; there is no second payment path.
+
+- Payment is verified exactly as for food, then the ticket is issued in the
+  same transaction (status `ACCEPTED`), with no kitchen accept step.
+- The code is shown as **Ticket code**. At `/vendor/login` the shuttle desk
+  sees **Scan or enter ticket**; a valid code marks the order `COLLECTED`
+  (boarded) once.
+- A ticket is valid until 11:58 PM Lagos on the day it was paid. An unused
+  ticket is expired and refunded in full through the normal refund path. This
+  runs lazily (order poll, vendor and admin loads) and from the cron endpoint.
+- With the flag off the home page hides the card, `/v/oau-shuttle` returns
+  404 and checkout refuses tickets.
+
 ### Split payments
 
 `FEATURE_SPLIT=true` enables an optional Novac split at checkout, using the
@@ -406,6 +434,8 @@ Every variable is listed in `.env.example`. Required for a working payment flow:
 | `PLATFORM_FEE_KOBO` | Default platform fee in kobo |
 | `FEATURE_PAYOUTS` | Enable settlement batches |
 | `FEATURE_DELIVERY` | Enable delivery zones, rider jobs and delivery checkout (default true) |
+| `FEATURE_TICKETS` | Enable shuttle tickets (default false) |
+| `EMAIL_FROM` | Email sender; needs a Resend-verified domain to reach students |
 | `FEATURE_SPLIT` | Enable optional split settlement |
 | `CRON_SECRET` | Protects the optional auto-reject cron endpoint |
 
