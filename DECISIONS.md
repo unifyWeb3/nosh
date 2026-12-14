@@ -339,7 +339,7 @@ therefore stays the default and only flow; the conditional
 
 | 61 | Student accounts are optional and self-serve: a name, phone, 6-digit PIN and optional email. `/me/login` handles both sign in and account creation. The session is a `StudentSession` row behind its own httpOnly cookie, lasting 30 days, and Sign out is always visible on `/me`. Guest checkout, guest tracking and the browser-local order list are unchanged. | An account must never be a condition for ordering. A campus student should not pay SMS costs or wait for a code, and 30 days keeps history and reorder useful between visits while still allowing immediate revocation. |
 | 62 | Guest orders attach on sign-in only when the order reference is in that browser's local order list **and** the order phone matches the account phone. An order already attached to another student is never moved. Orders created while signed in attach immediately. | A reference alone is not proof of ownership, and order pages are shareable. Requiring the local reference plus the phone keeps a guessed link from claiming someone else's history, while matching the "orders this device knows" rule. |
-| 63 | Reorder rebuilds the cart from today's menu, never the stored snapshot: current prices, current availability. Unavailable dishes are dropped with a visible note, unavailable modifiers are removed with a note, and the student lands on the kitchen checkout with the cart ready to pay. Saved details prefill name, phone and email; up to three saved delivery spots are stored now and used when delivery ships. | Reusing an old price would either undercharge the kitchen or surprise the student at checkout. Current prices plus an explicit note is the only honest rebuild. Delivery is not live yet, so spots are stored, not offered at pickup checkout. |
+| 63 | Reorder rebuilds the cart from today's menu, never the stored snapshot: current prices, current availability. Unavailable dishes are dropped with a visible note, unavailable modifiers are removed with a note, and the student lands on the kitchen checkout with the cart ready to pay. Saved details prefill name, phone and email; up to three saved delivery spots (hall plus landmark) are stored and now prefill the delivery form. | Reusing an old price would either undercharge the kitchen or surprise the student at checkout. Current prices plus an explicit note is the only honest rebuild. |
 
 ## Delivery and riders (Phase 3)
 
@@ -355,9 +355,40 @@ therefore stays the default and only flow; the conditional
 | 71 | The delivery order machine is `READY → ASSIGNED → PICKED_UP → DELIVERED`; `COLLECTED` remains pickup-only. Pickup expiry skips delivery orders, and the pickup uncollected rule never closes a delivery. Admin has a live delivery board with waiting, assigned and picked-up orders, a fail-before-pickup action, zone/rider management and rider stats. | A delivery is not "collected" at the counter; mixing the two would break the pickup code proof. The board is the operations surface when no background worker exists. |
 | 72 | Delivery copy, emails and status labels use delivery wording ("Rider assigned", "Rider on the way", "Delivered", "Deliver to"), the kitchen collect box is labelled pickup-only, and delivery orders show the zone/landmark instead of a pickup slot or warm-window countdown. | A student, kitchen or rider should never see a pickup instruction on a delivery order. The wrong label at the counter is an operational error, not cosmetic. |
 
+## Phase 3 live verification (2026-12-14)
+
+Delivery, riders and the switch path were exercised against production at
+`https://nosh-oxunify.vercel.app` in Novac test mode, on commit `8948fe2`
+(deployment `nosh-dj4ffcwl2-oxunify.vercel.app`, Ready). `/api/health` returned
+`ok:true`, `db:ok` and `FEATURE_DELIVERY:true`.
+
+| Check | Order | Result |
+| --- | --- | --- |
+| Guest delivery, rider take, pickup and delivery codes | `NOSH-MAMAPUT-D9CAA1D9` | Paid ₦2,650.00, including the ₦300.00 delivery fee. Kitchen accepted and marked ready. Demo rider took the job, pickup code `N2MLPV` moved it to `PICKED_UP`, wrong delivery code `0000` returned `400 BAD_CODE`, correct code `5857` moved it to `DELIVERED`. Student page showed the rider, call link and delivery code. |
+| Signed-in delivery and kitchen visibility | `NOSH-MAMAPUT-6299C5D2` | Demo student prefill worked, paid ₦2,650.00. Student page showed `RIDER ON THE WAY` with delivery code `5079`. Kitchen console showed "Picked up by Nosh Demo Rider" and did not contain `5079`; the rider API does not return the delivery code. |
+| Guest pickup unchanged | `NOSH-MAMAPUT-23522928` | Paid ₦2,350.00, accepted and marked ready, six-character code `ACVVKG` collected once, status `COLLECTED`. |
+| Kitchen reject full refund | `NOSH-MAMAPUT-77A1C3A2` | Kitchen reject moved the order to `REJECTED`; the next order poll settled the refund as `SUCCESSFUL` for the full ₦2,350.00 and the order became `REFUNDED`. |
+| Delivery fail before pickup full refund | `NOSH-MAMAPUT-AD0B86A9` | Accepted and marked ready, then admin fail-delivery. Refund settled `SUCCESSFUL` for the full ₦2,650.00 and the order became `REFUNDED`, with `deliveryFailedAt` recorded. |
+| No-rider switch to pickup partial refund | `NOSH-MAMAPUT-5E9C6198` | After 15 minutes waiting, `/api/orders/NOSH-MAMAPUT-5E9C6198/delivery-choice` with `PICKUP` changed `fulfilment` to `PICKUP`, kept the ₦2,650.00 charge and created a `PARTIAL` refund for the ₦300.00 delivery fee only. The order stayed `READY` with pickup code `2VDLN9`; the partial refund was `PENDING` at Novac when checked and reconciles lazily. |
+| Rider payout | `RIDERPAYOUT-NOSHDEMORIDER-D579A3E8` | One delivered order, ₦300.00, status `SIMULATED` because the demo account name check fails in test mode. The rider's unpaid balance moved to 0. |
+
+Admin created the five campus zones and the demo rider through the deployed
+admin APIs. The delivery code was found exposed in the kitchen dashboard during
+the live run and removed in `8948fe2`; live vendor dashboard, vendor action and
+admin overview responses then returned `deliveryCode: null`.
+
+Verification at this checkpoint: `npm test` 112 passing across 13 files,
+`tsc --noEmit` clean, `npm run build` clean, and a fresh `prisma migrate deploy`
+against an empty database applied all migrations.
+
 ## Git checkpoints
 
 The two requested checkpoint messages are used in order:
 
 1. `fix: naira/kobo conversion and Novac smoke check`
 2. `feat: pivot to Nosh campus food pre-order`
+
+Phase 1 to 3 checkpoints:
+
+3. `feat: add delivery zones, riders and delivery settlement` (`9dda4af`)
+4. `fix: keep the delivery code out of kitchen and admin views` (`8948fe2`)
