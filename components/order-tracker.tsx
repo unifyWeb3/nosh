@@ -150,10 +150,12 @@ export function OrderTracker({
   initialOrder,
   initialTimeline,
   supportWhatsApp,
+  paymentUrl,
 }: {
   initialOrder: OrderView;
   initialTimeline: TimelineEntry[];
   supportWhatsApp?: string | null;
+  paymentUrl?: string | null;
 }) {
   const [order, setOrder] = useState(initialOrder);
   const [timeline, setTimeline] = useState(initialTimeline);
@@ -264,6 +266,15 @@ export function OrderTracker({
           <p className="mt-5 max-w-xl text-sm leading-6 text-ink/60">
             {status.blurb}
           </p>
+
+          {order.status === "AWAITING_PAYMENT" && paymentUrl ? (
+            <a
+              href={paymentUrl}
+              className="btn-primary mt-4 inline-flex no-underline"
+            >
+              Continue to payment
+            </a>
+          ) : null}
 
           {order.status === "READY" && order.readyAt
             ? (() => {

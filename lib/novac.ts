@@ -512,6 +512,30 @@ export function buildInitiatePayload(input: InitiateCheckoutInput): NovacInitiat
   return payload;
 }
 
+/**
+ * Only https links on Novac's own checkout hosts may be handed to a browser.
+ * This stops a compromised or mistaken API response from turning the pay
+ * button into an open redirect.
+ */
+export function isAllowedNovacCheckoutUrl(value: string | null): boolean {
+  if (!value) return false;
+  let url: URL;
+  try {
+    url = new URL(value);
+  } catch {
+    return false;
+  }
+  if (url.protocol !== "https:") return false;
+  const host = url.hostname.toLowerCase();
+  const allowed = (process.env.NOVAC_CHECKOUT_HOSTS ?? "novacpayment.com")
+    .split(",")
+    .map((entry) => entry.trim().toLowerCase().replace(/^\./, ""))
+    .filter(Boolean);
+  return allowed.some(
+    (domain) => host === domain || host.endsWith(`.${domain}`)
+  );
+}
+
 export async function initiateCheckout(
   input: InitiateCheckoutInput
 ): Promise<InitiateCheckoutResult> {
@@ -539,14 +563,19 @@ export async function initiateCheckout(
     pickString(body, "paymentRedirectUrl");
   const reference = pickString(data, "transactionReference", "reference");
   const reported = novacReportedSuccess(raw.body);
-  const ok = httpOk(raw) && reported && Boolean(redirect);
+  const redirectAllowed = isAllowedNovacCheckoutUrl(redirect ?? null);
+  const ok = httpOk(raw) && reported && Boolean(redirect) && redirectAllowed;
 
   return {
     ...metaFromRaw(
       raw,
       ok,
       pickString(body, "message") ??
-        (ok ? null : "Novac did not return a checkout URL.")
+        (httpOk(raw) && reported && redirect && !redirectAllowed
+          ? "Novac returned an unsafe checkout URL."
+          : ok
+            ? null
+            : "Novac did not return a checkout URL.")
     ),
     paymentRedirectUrl: redirect,
     transactionReference: reference,

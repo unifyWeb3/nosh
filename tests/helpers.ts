@@ -268,7 +268,7 @@ export function fakeGateway(
       message: "ok",
       error: null,
       raw: {},
-      paymentRedirectUrl: "https://checkout.novac.test/abc",
+      paymentRedirectUrl: "https://checkout.novacpayment.com/abc",
       transactionReference: "NOSH-TEST-REFERENCE",
     }),
     verifyTransaction: async () => makeVerify(),

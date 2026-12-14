@@ -8,10 +8,11 @@
  * prefix and are removed and recreated on every run, so the seed can be run
  * repeatedly without duplicating demo data.
  */
-import { PrismaClient, type Prisma } from "@prisma/client";
+import type { Prisma } from "@prisma/client";
 import { hashPin } from "../lib/auth";
+import { createPrismaClient } from "../lib/db";
 
-const prisma = new PrismaClient();
+const prisma = createPrismaClient();
 
 const DEMO_PIN = "123456";
 

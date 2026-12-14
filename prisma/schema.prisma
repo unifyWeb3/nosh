@@ -145,6 +145,7 @@ model Order {
   pickupSlot       String
   specialInstructions String?
   collectorName    String?
+  idempotencyKey   String?     @unique
   status           OrderStatus @default(AWAITING_PAYMENT)
   rejectionReason  String?
   splitSettled     Boolean     @default(false)
@@ -182,6 +183,7 @@ model Payment {
   channel         String?
   method          PaymentMethod @default(CHECKOUT)
   status          PaymentStatus @default(INITIATED)
+  redirectUrl     String?
   novacFee        Int           @default(0)
   verifiedAt      DateTime?
   lastVerifyAt    DateTime?

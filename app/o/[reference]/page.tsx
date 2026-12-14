@@ -112,6 +112,11 @@ export default async function OrderPage(props: {
           initialOrder={view}
           initialTimeline={orderTimeline(view)}
           supportWhatsApp={getSupportWhatsApp()}
+          paymentUrl={
+            order.status === "AWAITING_PAYMENT"
+              ? (view.payment?.redirectUrl ?? null)
+              : null
+          }
         />
       </div>
     </div>

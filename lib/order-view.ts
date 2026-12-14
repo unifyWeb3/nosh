@@ -53,6 +53,7 @@ export interface PublicOrderView {
     reference: string;
     status: PaymentStatus;
     channel: string | null;
+    redirectUrl: string | null;
     novacFee: number;
     verifiedAt: string | null;
     lastVerifyAt: string | null;
@@ -156,6 +157,7 @@ export function serializeOrder(order: OrderWithRelations): PublicOrderView {
           reference: order.payment.reference,
           status: order.payment.status,
           channel: order.payment.channel,
+          redirectUrl: order.payment.redirectUrl ?? null,
           novacFee: order.payment.novacFee,
           verifiedAt: order.payment.verifiedAt?.toISOString() ?? null,
           lastVerifyAt: order.payment.lastVerifyAt?.toISOString() ?? null,

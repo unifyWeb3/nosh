@@ -5,6 +5,7 @@ import { getPlatformFeeKobo } from "@/lib/settings";
 import { newOrderReference, newPickupCode } from "@/lib/ids";
 import { koboToNaira } from "@/lib/money";
 import {
+  isAllowedNovacCheckoutUrl,
   novacGateway,
   type InitiateCheckoutResult,
   type NovacGateway,
@@ -37,6 +38,7 @@ export interface CreateOrderInput {
   pickupSlot: string;
   specialInstructions?: string | null;
   collectorName?: string | null;
+  idempotencyKey?: string | null;
 }
 
 export interface CreateOrderResult {
@@ -73,6 +75,33 @@ export async function createOrderWithCheckout(
   gateway: NovacGateway = novacGateway
 ): Promise<CreateOrderResult> {
   const db = getDb();
+
+  // A retried tap must resume the same order and the same hosted checkout.
+  // Never create a second order (or a second Novac transaction) for it.
+  if (input.idempotencyKey) {
+    const existing = await db.order.findUnique({
+      where: { idempotencyKey: input.idempotencyKey },
+      include: { payment: true },
+    });
+    if (existing) {
+      const redirectUrl = existing.payment?.redirectUrl ?? null;
+      const alreadyPaid = existing.status !== "AWAITING_PAYMENT";
+      return {
+        ok: Boolean(redirectUrl) && !alreadyPaid,
+        orderReference: existing.reference,
+        paymentRedirectUrl: alreadyPaid ? null : redirectUrl,
+        orderId: existing.id,
+        error: alreadyPaid
+          ? "This order already has a payment. Open the order to see its status."
+          : redirectUrl
+            ? null
+            : "Checkout is still starting for this order. Open the order to continue.",
+        splitUsed: existing.splitSettled,
+        splitFellBack: false,
+      };
+    }
+  }
+
   const vendor = await db.vendor.findUnique({
     where: { slug: input.vendorSlug },
     include: {
@@ -214,6 +243,7 @@ export async function createOrderWithCheckout(
             pickupSlot: input.pickupSlot,
             specialInstructions: input.specialInstructions?.trim() || null,
             collectorName: input.collectorName?.trim() || null,
+            idempotencyKey: input.idempotencyKey?.trim() || null,
             status: "AWAITING_PAYMENT",
           },
         });
@@ -248,7 +278,32 @@ export async function createOrderWithCheckout(
         typeof error === "object" && error && "code" in error
           ? (error as { code?: string }).code
           : null;
-      if (code !== "P2002") break;
+      const target =
+        typeof error === "object" && error && "meta" in error
+          ? (error as { meta?: { target?: unknown } }).meta?.target
+          : null;
+      const idempotencyCollision = Array.isArray(target)
+        ? target.includes("idempotencyKey")
+        : String(target ?? "").includes("idempotencyKey");
+      if (code !== "P2002" || idempotencyCollision) break;
+    }
+  }
+
+  if (!created && input.idempotencyKey) {
+    const raced = await db.order.findUnique({
+      where: { idempotencyKey: input.idempotencyKey },
+      include: { payment: true },
+    });
+    if (raced?.payment?.redirectUrl) {
+      return {
+        ok: true,
+        orderReference: raced.reference,
+        paymentRedirectUrl: raced.payment.redirectUrl,
+        orderId: raced.id,
+        error: null,
+        splitUsed: raced.splitSettled,
+        splitFellBack: false,
+      };
     }
   }
 
@@ -314,12 +369,18 @@ export async function createOrderWithCheckout(
     initiate = await gateway.initiateCheckout(baseInitiate);
   }
 
-  if (!initiate.ok || !initiate.paymentRedirectUrl) {
+  if (
+    !initiate.ok ||
+    !initiate.paymentRedirectUrl ||
+    !isAllowedNovacCheckoutUrl(initiate.paymentRedirectUrl)
+  ) {
     await applyPaymentStatus(payment.id, "FAILED", "INIT", {
       raw: {
         error: initiate.error,
         httpStatus: initiate.httpStatus,
         keyKind: initiate.keyKind,
+        unsafeRedirect: Boolean(initiate.paymentRedirectUrl) &&
+          !isAllowedNovacCheckoutUrl(initiate.paymentRedirectUrl),
       },
     });
     return {
@@ -328,12 +389,19 @@ export async function createOrderWithCheckout(
       paymentRedirectUrl: null,
       orderId: created.orderId,
       error:
-        initiate.error ??
-        "Novac did not return a checkout link. Please try again.",
+        initiate.paymentRedirectUrl && !isAllowedNovacCheckoutUrl(initiate.paymentRedirectUrl)
+          ? "Novac returned an unsafe checkout link. Please try again."
+          : initiate.error ??
+            "Novac did not return a checkout link. Please try again.",
       splitUsed: false,
       splitFellBack,
     };
   }
+
+  await db.payment.update({
+    where: { id: payment.id },
+    data: { redirectUrl: initiate.paymentRedirectUrl },
+  });
 
   if (splitUsed) {
     await db.order.update({

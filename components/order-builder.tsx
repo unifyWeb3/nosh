@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { formatNaira } from "@/lib/money";
 import { rememberOrder } from "@/lib/my-orders";
@@ -82,6 +82,21 @@ export function OrderBuilder({ vendor, items, platformFeeKobo }: OrderBuilderPro
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [failedReference, setFailedReference] = useState<string | null>(null);
+  const [checkoutUrl, setCheckoutUrl] = useState<string | null>(null);
+  const [showFallback, setShowFallback] = useState(false);
+  const inFlightRef = useRef(false);
+  const idempotencyKeyRef = useRef<string | null>(null);
+  const fallbackTimerRef = useRef<number | null>(null);
+  const navigationTimerRef = useRef<number | null>(null);
+  const abortRef = useRef<AbortController | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (fallbackTimerRef.current) window.clearTimeout(fallbackTimerRef.current);
+      if (navigationTimerRef.current) window.clearTimeout(navigationTimerRef.current);
+      abortRef.current?.abort();
+    };
+  }, []);
 
   const itemById = useMemo(
     () => new Map(items.map((item) => [item.id, item])),
@@ -195,9 +210,11 @@ export function OrderBuilder({ vendor, items, platformFeeKobo }: OrderBuilderPro
 
   async function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (submitting) return;
+    if (inFlightRef.current) return;
     setError(null);
     setFailedReference(null);
+    setShowFallback(false);
+    setCheckoutUrl(null);
 
     if (!vendor.isOpen) {
       setError("This kitchen is closed right now.");
@@ -208,11 +225,34 @@ export function OrderBuilder({ vendor, items, platformFeeKobo }: OrderBuilderPro
       return;
     }
 
+    if (!idempotencyKeyRef.current) {
+      idempotencyKeyRef.current =
+        typeof crypto !== "undefined" && "randomUUID" in crypto
+          ? crypto.randomUUID()
+          : `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+    }
+
+    inFlightRef.current = true;
     setSubmitting(true);
+    const controller = new AbortController();
+    abortRef.current = controller;
+
+    // The API call itself gets 20 seconds. The order is server-side
+    // idempotent, so a retry resumes the same order and checkout link.
+    const apiTimer = window.setTimeout(() => {
+      controller.abort();
+      inFlightRef.current = false;
+      setSubmitting(false);
+      setError(
+        "Checkout is taking longer than expected. Tap Pay again to retry. You will not be charged twice."
+      );
+    }, 20_000);
+
     try {
       const response = await fetch("/api/orders", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
+        signal: controller.signal,
         body: JSON.stringify({
           vendorSlug: vendor.slug,
           items: lines.map((line) => ({
@@ -227,6 +267,7 @@ export function OrderBuilder({ vendor, items, platformFeeKobo }: OrderBuilderPro
           specialInstructions: specialInstructions.trim() || undefined,
           collectorName:
             someoneElse && collectorName.trim() ? collectorName.trim() : undefined,
+          idempotencyKey: idempotencyKeyRef.current,
         }),
       });
       const data = (await response.json().catch(() => ({}))) as {
@@ -238,6 +279,7 @@ export function OrderBuilder({ vendor, items, platformFeeKobo }: OrderBuilderPro
       if (!response.ok || !data.paymentRedirectUrl) {
         setError(data.error ?? "Could not start checkout. Please try again.");
         if (data.orderReference) setFailedReference(data.orderReference);
+        inFlightRef.current = false;
         setSubmitting(false);
         return;
       }
@@ -250,14 +292,44 @@ export function OrderBuilder({ vendor, items, platformFeeKobo }: OrderBuilderPro
           at: new Date().toISOString(),
         });
       }
-      window.location.assign(data.paymentRedirectUrl);
+
+      window.clearTimeout(apiTimer);
+      setCheckoutUrl(data.paymentRedirectUrl);
+      // Keep the button disabled while the browser leaves for checkout.
+      fallbackTimerRef.current = window.setTimeout(
+        () => setShowFallback(true),
+        8_000
+      );
+      navigationTimerRef.current = window.setTimeout(() => {
+        inFlightRef.current = false;
+        setSubmitting(false);
+        setShowFallback(true);
+        setError(
+          "Checkout did not open automatically. Tap the secure link below, or tap Pay again to resume this order."
+        );
+      }, 20_000);
+
+      try {
+        // Same tab only. Never window.open after an await: in-app browsers
+        // (WhatsApp, X) treat that as an unattached popup and block it.
+        window.location.assign(data.paymentRedirectUrl);
+      } catch {
+        setShowFallback(true);
+      }
     } catch (submitError) {
+      if (controller.signal.aborted) {
+        // The 20 second timer already showed the retry message.
+        return;
+      }
       setError(
         submitError instanceof Error
           ? submitError.message
           : "Network error. Please try again."
       );
+      inFlightRef.current = false;
       setSubmitting(false);
+    } finally {
+      window.clearTimeout(apiTimer);
     }
   }
 
@@ -740,11 +812,19 @@ export function OrderBuilder({ vendor, items, platformFeeKobo }: OrderBuilderPro
             disabled={submitting || lines.length === 0 || !vendor.isOpen}
           >
             {submitting
-              ? "Opening Novac checkout…"
+              ? "Opening secure Novac checkout..."
               : vendor.isOpen
                 ? `Pay ${formatNaira(totalKobo)}`
                 : "Kitchen closed"}
           </button>
+          {checkoutUrl && showFallback ? (
+            <a
+              href={checkoutUrl}
+              className="btn-ghost w-full no-underline"
+            >
+              Checkout not opening? Tap here
+            </a>
+          ) : null}
           <p className="text-center text-[11px] leading-5 text-ink/40">
             You will pay on Novac checkout. Your kitchen ticket is created only
             after Novac Verify confirms the payment.

@@ -30,6 +30,7 @@ export const orderCreateSchema = z.object({
   pickupSlot: z.string().trim().min(2).max(40),
   specialInstructions: z.string().trim().max(240).optional(),
   collectorName: z.string().trim().min(2).max(60).optional(),
+  idempotencyKey: z.string().trim().min(8).max(100).optional(),
 });
 
 export const ratingSchema = z.object({
