@@ -8,7 +8,10 @@ export const ORDER_TRANSITIONS: Record<OrderStatus, OrderStatus[]> = {
   AWAITING_PAYMENT: ["PAID", "PAYMENT_FAILED", "ABANDONED"],
   PAID: ["ACCEPTED", "REJECTED", "REFUNDED"],
   ACCEPTED: ["READY", "REJECTED", "REFUNDED"],
-  READY: ["COLLECTED", "EXPIRED", "REFUNDED"],
+  READY: ["ASSIGNED", "COLLECTED", "EXPIRED", "REFUNDED"],
+  ASSIGNED: ["PICKED_UP", "REJECTED", "REFUNDED"],
+  PICKED_UP: ["DELIVERED"],
+  DELIVERED: [],
   COLLECTED: [],
   EXPIRED: [],
   REJECTED: ["REFUNDED"],
@@ -18,6 +21,7 @@ export const ORDER_TRANSITIONS: Record<OrderStatus, OrderStatus[]> = {
 };
 
 export const FINAL_ORDER_STATUSES: OrderStatus[] = [
+  "DELIVERED",
   "COLLECTED",
   "EXPIRED",
   "REFUNDED",
@@ -30,6 +34,8 @@ export const OPEN_ORDER_STATUSES: OrderStatus[] = [
   "PAID",
   "ACCEPTED",
   "READY",
+  "ASSIGNED",
+  "PICKED_UP",
 ];
 
 export function canTransitionOrder(
@@ -67,9 +73,14 @@ export function orderStatusForPayment(
       return currentOrderStatus === "AWAITING_PAYMENT" ? "ABANDONED" : null;
     case "REFUNDED":
     case "REVERSED":
-      return ["PAID", "ACCEPTED", "READY", "REJECTED", "COLLECTED"].includes(
-        currentOrderStatus
-      )
+      return [
+        "PAID",
+        "ACCEPTED",
+        "READY",
+        "ASSIGNED",
+        "REJECTED",
+        "COLLECTED",
+      ].includes(currentOrderStatus)
         ? "REFUNDED"
         : null;
     default:
@@ -81,7 +92,10 @@ export const ORDER_STATUS_LABELS: Record<OrderStatus, string> = {
   AWAITING_PAYMENT: "Awaiting payment",
   PAID: "Paid",
   ACCEPTED: "Accepted",
-  READY: "Ready for pickup",
+  READY: "Ready",
+  ASSIGNED: "Rider assigned",
+  PICKED_UP: "Rider on the way",
+  DELIVERED: "Delivered",
   COLLECTED: "Collected",
   EXPIRED: "Not collected",
   REJECTED: "Rejected",

@@ -1118,6 +1118,12 @@ export interface NovacGateway {
     reference: string,
     notes?: { customerNote?: string; merchantNote?: string }
   ): Promise<RefundResult>;
+  partialRefund(input: {
+    reference: string;
+    amountKobo: number;
+    customerNote?: string;
+    merchantNote?: string;
+  }): Promise<RefundResult>;
   getRefundStatus(reference: string): Promise<RefundResult>;
 }
 
@@ -1128,6 +1134,7 @@ export const novacGateway: NovacGateway = {
   verifyAccount,
   initiateTransfer,
   refund,
+  partialRefund,
   getRefundStatus,
 };
 

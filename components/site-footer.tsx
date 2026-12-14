@@ -10,7 +10,8 @@ export function SiteFooter() {
           </p>
           <p className="mt-3 max-w-sm text-sm leading-6 text-paper/65">
             Pre-order from campus kitchens around OAU. Pay with Novac, walk in
-            when it is ready, and collect with a six-character code.
+            when it is ready, then collect with a six-character code or have a
+            Nosh rider deliver it to your zone.
           </p>
         </div>
         <div className="text-sm">

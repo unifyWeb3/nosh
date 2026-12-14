@@ -1,7 +1,13 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { getDb } from "@/lib/db";
-import { getFeaturePayouts, getFeatureSplit, getNovacMode, novacKeysPresent } from "@/lib/env";
+import {
+  getFeatureDelivery,
+  getFeaturePayouts,
+  getFeatureSplit,
+  getNovacMode,
+  novacKeysPresent,
+} from "@/lib/env";
 import { formatNaira } from "@/lib/money";
 
 export const dynamic = "force-dynamic";
@@ -87,7 +93,19 @@ const JUDGE_STEPS = [
   },
   {
     title: "Run a settlement",
-    body: "Sign in to /admin, open Settlements, and run a batch. The vendor gets the sum of COLLECTED subtotals, the platform fee stays. Test-mode refusals are recorded as SIMULATED.",
+    body: "Sign in to /admin, open Settlements, and run a batch. The vendor gets the sum of COLLECTED pickup and DELIVERED subtotals, the platform fee stays. Test-mode refusals are recorded as SIMULATED.",
+  },
+  {
+    title: "Place a delivery order",
+    body: "At /v/mama-put choose Delivery, pick a campus zone, add a landmark and pay. One Novac charge covers food, platform fee and delivery fee.",
+  },
+  {
+    title: "Take the job as a rider",
+    body: "Mark the delivery ready as the kitchen. Sign in at /rider/login with the demo rider (see README), take the job, confirm pickup with the kitchen code, then complete it with the student's four-digit delivery code.",
+  },
+  {
+    title: "Pay the rider",
+    body: "In the admin Delivery tab the live board shows waiting and active deliveries. Run rider payouts to pay each rider the delivery fees for DELIVERED orders.",
   },
 ];
 
@@ -105,9 +123,9 @@ export default async function DemoPage() {
           </h1>
           <p className="mt-4 max-w-xl text-sm leading-7 text-ink/65">
             Nosh is campus food pre-order. Students order ahead, pay through
-            Novac, and collect with a six-character code. This page is the
-            operating manual for the seeded demo, no mock checkout, no invented
-            payment state.
+            Novac, then collect with a six-character code or get it delivered.
+            This page is the operating manual for the seeded demo, no mock
+            checkout, no invented payment state.
           </p>
           <div className="mt-6 flex flex-wrap gap-3">
             <Link href="/" className="btn-primary no-underline">
@@ -152,6 +170,12 @@ export default async function DemoPage() {
               </dd>
             </div>
             <div className="flex items-center justify-between gap-3">
+              <dt className="text-ink/50">Delivery</dt>
+              <dd className="font-mono text-xs">
+                {getFeatureDelivery() ? "enabled" : "disabled"}
+              </dd>
+            </div>
+            <div className="flex items-center justify-between gap-3">
               <dt className="text-ink/50">Split payments</dt>
               <dd className="font-mono text-xs">
                 {getFeatureSplit() ? "enabled" : "off by default"}
@@ -181,8 +205,9 @@ export default async function DemoPage() {
             Set <span className="font-mono text-xs">DATABASE_URL</span>, run{" "}
             <span className="font-mono text-xs">npm run db:push</span> and{" "}
             <span className="font-mono text-xs">npm run seed</span>. The seed is
-            idempotent and creates three kitchens, fifteen menu items, past
-            collected orders and one settlement batch.
+            idempotent and creates three kitchens, fifteen menu items, campus
+            delivery zones, a demo rider, past collected orders and one
+            settlement batch.
           </p>
           <p className="mt-2 font-mono text-[11px] text-ink/40">{demo.error}</p>
         </div>
@@ -239,7 +264,7 @@ export default async function DemoPage() {
       <section className="mt-14">
         <p className="eyebrow">Judge path</p>
         <h2 className="mt-2 text-2xl text-forest sm:text-3xl">
-          Six checks, in order
+          The checks, in order
         </h2>
         <ol className="mt-5 grid gap-4 md:grid-cols-2">
           {JUDGE_STEPS.map((step, index) => (
@@ -282,6 +307,13 @@ export default async function DemoPage() {
                   </td>
                 </tr>
                 <tr>
+                  <td className="font-semibold">Rider</td>
+                  <td className="text-xs text-ink/55">
+                    <span className="font-mono">/rider/login</span> · demo rider phone
+                    from the README + PIN <span className="font-mono">123456</span>
+                  </td>
+                </tr>
+                <tr>
                   <td className="font-semibold">Admin</td>
                   <td className="text-xs text-ink/55">
                     <span className="font-mono">/admin</span> · the deployed{" "}
@@ -311,7 +343,8 @@ export default async function DemoPage() {
             <li>
               <strong className="text-forest">Real:</strong> order totals, the
               Verify gate, payment status transitions, pickup-code consumption,
-              refunds and payouts calls to Novac when keys exist.
+              delivery fees, rider job assignment, delivery-code confirmation,
+              refunds and payout calls to Novac when keys exist.
             </li>
             <li>
               <strong className="text-forest">Test mode:</strong> Novac refusals

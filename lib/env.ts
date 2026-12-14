@@ -80,6 +80,10 @@ export function getFeaturePayouts(): boolean {
   return (optional("FEATURE_PAYOUTS") ?? "true") === "true";
 }
 
+export function getFeatureDelivery(): boolean {
+  return (optional("FEATURE_DELIVERY") ?? "true") === "true";
+}
+
 export function getFeatureSplit(): boolean {
   return (optional("FEATURE_SPLIT") ?? "false") === "true";
 }
@@ -204,5 +208,6 @@ export function envPresence(): Record<string, boolean> {
     WHATSAPP_PHONE_NUMBER_ID: Boolean(optional("WHATSAPP_PHONE_NUMBER_ID")),
     TERMII_API_KEY: Boolean(optional("TERMII_API_KEY")),
     TERMII_SENDER_ID: Boolean(optional("TERMII_SENDER_ID")),
+    FEATURE_DELIVERY: getFeatureDelivery(),
   };
 }

@@ -33,6 +33,9 @@ interface OrderBuilderProps {
   };
   items: BuilderItem[];
   platformFeeKobo: number;
+  deliveryAvailable?: boolean;
+  deliveryZones?: Array<{ id: string; name: string; feeKobo: number }>;
+  savedSpots?: Array<{ id: string; label: string; hall: string; detail: string }>;
   defaults?: {
     name: string;
     phone: string;
@@ -92,6 +95,9 @@ export function OrderBuilder({
   vendor,
   items,
   platformFeeKobo,
+  deliveryAvailable = false,
+  deliveryZones = [],
+  savedSpots = [],
   defaults,
   reorder,
 }: OrderBuilderProps) {
@@ -106,6 +112,11 @@ export function OrderBuilder({
   const [phone, setPhone] = useState(defaults?.phone ?? "");
   const [email, setEmail] = useState(defaults?.email ?? "");
   const [pickupChoice, setPickupChoice] = useState<PickupChoice>("ASAP");
+  const [fulfilment, setFulfilment] = useState<"PICKUP" | "DELIVERY">("PICKUP");
+  const [deliveryZoneId, setDeliveryZoneId] = useState(
+    deliveryZones[0]?.id ?? ""
+  );
+  const [deliveryLandmark, setDeliveryLandmark] = useState("");
   const [specialInstructions, setSpecialInstructions] = useState("");
   const [someoneElse, setSomeoneElse] = useState(false);
   const [collectorName, setCollectorName] = useState("");
@@ -199,7 +210,11 @@ export function OrderBuilder({
     (sum, line) => sum + line.unitPriceKobo * line.quantity,
     0
   );
-  const totalKobo = subtotalKobo + platformFeeKobo;
+  const selectedZone =
+    deliveryZones.find((zone) => zone.id === deliveryZoneId) ?? null;
+  const deliveryFeeKobo =
+    fulfilment === "DELIVERY" && selectedZone ? selectedZone.feeKobo : 0;
+  const totalKobo = subtotalKobo + platformFeeKobo + deliveryFeeKobo;
   const itemCount = lines.reduce((sum, line) => sum + line.quantity, 0);
 
   const pickupSlot = PICKUP_SLOT_BY_CHOICE[pickupChoice];
@@ -265,6 +280,16 @@ export function OrderBuilder({
       setError("Add at least one item to your tray.");
       return;
     }
+    if (deliveryAvailable && fulfilment === "DELIVERY") {
+      if (!selectedZone) {
+        setError("Choose a delivery zone.");
+        return;
+      }
+      if (deliveryLandmark.trim().length < 3) {
+        setError("Add a landmark or hostel so the rider can find you.");
+        return;
+      }
+    }
 
     if (!idempotencyKeyRef.current) {
       idempotencyKeyRef.current =
@@ -307,7 +332,16 @@ export function OrderBuilder({
           pickupSlot,
           specialInstructions: specialInstructions.trim() || undefined,
           collectorName:
-            someoneElse && collectorName.trim() ? collectorName.trim() : undefined,
+            fulfilment === "PICKUP" &&
+            someoneElse &&
+            collectorName.trim()
+              ? collectorName.trim()
+              : undefined,
+          fulfilment: deliveryAvailable ? fulfilment : "PICKUP",
+          deliveryZoneId:
+            fulfilment === "DELIVERY" ? selectedZone?.id : undefined,
+          deliveryLandmark:
+            fulfilment === "DELIVERY" ? deliveryLandmark.trim() : undefined,
           idempotencyKey: idempotencyKeyRef.current,
         }),
       });
@@ -711,6 +745,12 @@ export function OrderBuilder({
             <dt>Platform fee</dt>
             <dd className="font-mono text-xs">{formatNaira(platformFeeKobo)}</dd>
           </div>
+          {fulfilment === "DELIVERY" ? (
+            <div className="flex justify-between text-ink/65">
+              <dt>Delivery{selectedZone ? ` · ${selectedZone.name}` : ""}</dt>
+              <dd className="font-mono text-xs">{formatNaira(deliveryFeeKobo)}</dd>
+            </div>
+          ) : null}
           <div className="flex justify-between border-t border-ink/10 pt-2 font-semibold text-forest">
             <dt>Total</dt>
             <dd className="font-mono text-sm">{formatNaira(totalKobo)}</dd>
@@ -721,8 +761,17 @@ export function OrderBuilder({
           <p className="font-semibold text-ink/75">Before you pay</p>
           <ul className="mt-1 list-disc space-y-0.5 pl-4">
             <li>The kitchen has 10 minutes to accept, otherwise you’re refunded in full automatically.</li>
-            <li>Ready food is kept warm for about 30 minutes.</li>
-            <li>Your pickup code works once, at the counter.</li>
+            {fulfilment === "DELIVERY" ? (
+              <>
+                <li>A rider is matched once the food is ready. If nobody takes it in 15 minutes, you can switch to pickup and get the delivery fee back.</li>
+                <li>Give the rider the 4-digit delivery code when your food arrives.</li>
+              </>
+            ) : (
+              <>
+                <li>Ready food is kept warm for about 30 minutes.</li>
+                <li>Your pickup code works once, at the counter.</li>
+              </>
+            )}
           </ul>
         </div>
 
@@ -758,6 +807,135 @@ export function OrderBuilder({
               required
             />
           </div>
+
+          {deliveryAvailable && deliveryZones.length > 0 ? (
+            <fieldset>
+              <legend className="label">Pickup or delivery?</legend>
+              <div className="grid grid-cols-2 gap-2">
+                <label
+                  className={`cursor-pointer rounded-xl border px-3 py-2.5 text-left transition ${
+                    fulfilment === "PICKUP"
+                      ? "border-forest bg-forest text-paper"
+                      : "border-ink/15 bg-white/70 text-ink/70 hover:border-forest/40"
+                  }`}
+                >
+                  <input
+                    type="radio"
+                    name="fulfilment"
+                    className="sr-only"
+                    checked={fulfilment === "PICKUP"}
+                    onChange={() => setFulfilment("PICKUP")}
+                  />
+                  <span className="block text-sm font-semibold">Pickup</span>
+                  <span
+                    className={`mt-0.5 block text-[11px] ${
+                      fulfilment === "PICKUP" ? "text-paper/70" : "text-ink/45"
+                    }`}
+                  >
+                    Collect with your code
+                  </span>
+                </label>
+                <label
+                  className={`cursor-pointer rounded-xl border px-3 py-2.5 text-left transition ${
+                    fulfilment === "DELIVERY"
+                      ? "border-forest bg-forest text-paper"
+                      : "border-ink/15 bg-white/70 text-ink/70 hover:border-forest/40"
+                  }`}
+                >
+                  <input
+                    type="radio"
+                    name="fulfilment"
+                    className="sr-only"
+                    checked={fulfilment === "DELIVERY"}
+                    onChange={() => setFulfilment("DELIVERY")}
+                  />
+                  <span className="block text-sm font-semibold">Delivery</span>
+                  <span
+                    className={`mt-0.5 block text-[11px] ${
+                      fulfilment === "DELIVERY" ? "text-paper/70" : "text-ink/45"
+                    }`}
+                  >
+                    Rider brings it to you
+                  </span>
+                </label>
+              </div>
+            </fieldset>
+          ) : null}
+
+          {fulfilment === "DELIVERY" ? (
+            <div className="space-y-3 rounded-xl border border-forest/20 bg-forest/5 p-3">
+              <div>
+                <label className="label" htmlFor="delivery-zone">
+                  Delivery zone
+                </label>
+                <select
+                  id="delivery-zone"
+                  className="field"
+                  value={deliveryZoneId}
+                  onChange={(event) => setDeliveryZoneId(event.target.value)}
+                  required
+                >
+                  {deliveryZones.map((zone) => (
+                    <option key={zone.id} value={zone.id}>
+                      {zone.name} · {formatNaira(zone.feeKobo)}
+                    </option>
+                  ))}
+                </select>
+                <p className="mt-1 text-[11px] leading-4 text-ink/45">
+                  Flat fee for this zone. One payment covers the food, platform fee and delivery.
+                </p>
+              </div>
+              {savedSpots.length > 0 ? (
+                <div>
+                  <label className="label" htmlFor="saved-spot">
+                    Use a saved spot
+                  </label>
+                  <select
+                    id="saved-spot"
+                    className="field"
+                    defaultValue=""
+                    onChange={(event) => {
+                      const spot = savedSpots.find(
+                        (row) => row.id === event.target.value
+                      );
+                      if (spot) {
+                        setDeliveryLandmark(
+                          `${spot.hall}, ${spot.detail}`.slice(0, 160)
+                        );
+                      }
+                    }}
+                  >
+                    <option value="">Choose one (optional)</option>
+                    {savedSpots.map((spot) => (
+                      <option key={spot.id} value={spot.id}>
+                        {spot.label} · {spot.hall}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              ) : null}
+              <div>
+                <label className="label" htmlFor="delivery-landmark">
+                  Where should the rider meet you?
+                </label>
+                <input
+                  id="delivery-landmark"
+                  className="field"
+                  value={deliveryLandmark}
+                  onChange={(event) =>
+                    setDeliveryLandmark(event.target.value.slice(0, 160))
+                  }
+                  placeholder="e.g. Moremi Hall, Block C, Room 12"
+                  required
+                  minLength={3}
+                  maxLength={160}
+                />
+                <p className="mt-1 text-[11px] leading-4 text-ink/45">
+                  Hall, block, room or a landmark the rider can find. Add your phone above so the rider can call.
+                </p>
+              </div>
+            </div>
+          ) : null}
 
           <fieldset>
             <legend className="label">When do you want it?</legend>
@@ -814,6 +992,7 @@ export function OrderBuilder({
             />
           </div>
 
+          {fulfilment === "PICKUP" ? (
           <div>
             <label className="flex cursor-pointer items-center gap-2 text-sm text-ink/70">
               <input
@@ -836,6 +1015,7 @@ export function OrderBuilder({
               />
             ) : null}
           </div>
+          ) : null}
 
           <div>
             <label className="label" htmlFor="special-instructions">

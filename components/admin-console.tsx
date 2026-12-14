@@ -11,6 +11,7 @@ import {
   type SessionRow,
   type StaffRow,
 } from "@/components/admin-staff";
+import { AdminDeliveryPanel } from "@/components/admin-delivery";
 
 interface MenuItem {
   id: string;
@@ -106,9 +107,15 @@ interface Bank {
   code: string;
 }
 
-type Tab = "overview" | "kitchens" | "settlements" | "settings";
+type Tab = "overview" | "kitchens" | "delivery" | "settlements" | "settings";
 
-const REFUNDABLE = new Set(["PAID", "ACCEPTED", "READY", "REJECTED"]);
+const REFUNDABLE = new Set([
+  "PAID",
+  "ACCEPTED",
+  "READY",
+  "ASSIGNED",
+  "REJECTED",
+]);
 
 export function AdminConsole() {
   const [password, setPassword] = useState("");
@@ -392,6 +399,7 @@ export function AdminConsole() {
           [
             ["overview", "Overview"],
             ["kitchens", "Kitchens & menus"],
+            ["delivery", "Delivery"],
             ["settlements", "Settlements"],
             ["settings", "Settings"],
           ] as Array<[Tab, string]>
@@ -661,6 +669,18 @@ export function AdminConsole() {
             </div>
           </div>
         </section>
+      ) : null}
+
+      {tab === "delivery" ? (
+        <AdminDeliveryPanel
+          vendors={data.vendors.map((vendor) => ({
+            id: vendor.id,
+            name: vendor.name,
+          }))}
+          banks={banks}
+          onNotice={(message) => setNotice(message)}
+          onError={(message) => setError(message)}
+        />
       ) : null}
 
       {tab === "kitchens" ? (

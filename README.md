@@ -1,26 +1,35 @@
 # Nosh
 
 **Campus food pre-order for OAU.** Order ahead from the kitchens you already
-know, pay with Novac, and collect with a six-character pickup code.
+know, pay with Novac, then collect with a six-character pickup code or have a
+Nosh rider bring it to your campus zone.
 
 Built for the **GDG OAU × Novac Builders Jam 2026**.
 
-Nosh is a working pickup-first ordering system, not a food-delivery clone:
+Nosh is a working campus ordering system with two fulfilment paths:
 
 - Students order from a kitchen's live menu and pay on Novac checkout.
+- Pickup uses a six-character code consumed exactly once. Delivery uses a
+  four-digit code the rider enters at the door.
 - A kitchen ticket exists only after **Novac Verify** matches the payment's
   reference, amount and currency.
 - Vendors accept within 10 minutes or the order is refused and refunded in full.
-- A six-character pickup code is consumed exactly once.
-- Collected subtotal balances settle to vendors in daily payout batches.
-- Admin manages menus, refunds, payout details, the platform fee and settlements.
+- Delivery orders are offered to approved riders only after the kitchen marks
+  them ready. Two riders cannot take the same job.
+- If no rider takes a delivery within 15 minutes, the student can switch to
+  pickup and get the delivery fee back, or wait another 15 minutes.
+- Collected and delivered balances settle in separate vendor and rider payout
+  batches.
+- Admin manages menus, delivery zones, riders, refunds, payout details, the
+  platform fee and settlements.
 
 ---
 
 ## Demo
 
-The seed is idempotent and creates three kitchens, fifteen menu items, past
-collected orders and one settlement batch.
+The seed is idempotent and creates three kitchens, fifteen menu items, five
+campus delivery zones, a demo rider, past collected orders and one settlement
+batch.
 
 ```bash
 npm install
@@ -35,6 +44,7 @@ npm run dev
 | Student | `/` and `/v/mama-put` | none, guest checkout |
 | Student account (optional) | `/me` | `08000000010` + PIN `123456` |
 | Vendor staff console | `/vendor/login` | staff phone + PIN `123456` |
+| Rider console | `/rider/login` | `08000000011` + PIN `123456` |
 | Admin console | `/admin` | `ADMIN_PASSWORD` from the environment |
 | Demo guide | `/demo` | none |
 | Health | `/api/health` | none |
@@ -58,6 +68,10 @@ account is linked to more than one.
 The demo student account is **Ada Obi**, phone `08000000010`, PIN `123456`,
 with email `ada.obi@example.com`. Sign in at `/me/login`. A guest order placed
 with that phone joins the account on first sign-in.
+
+The demo rider is **Nosh Demo Rider**, phone `08000000011`, PIN `123456`, with
+test payout details on file. Sign in at `/rider/login`. Riders only see open
+jobs after a kitchen marks a delivery order ready.
 
 Each seeded kitchen has five items, six past collected orders and its payout
 account. Menus have search, category chips, per-item **Customize** options
@@ -96,8 +110,27 @@ real transfer was made for demo data.
    Guest orders placed with that phone attach on sign-in. `/me` shows active
    orders first, then past orders with kitchen, items, amount, date and rating.
    **Reorder** rebuilds the cart at today's prices and availability, then goes
-   straight to checkout. Saved details prefill checkout, and up to three
-   delivery spots can be stored for the delivery phase.
+   straight to checkout. Saved details prefill checkout, and up to three saved
+   spots (hall plus landmark) prefill the delivery form.
+10. Place a delivery order from `/v/mama-put`: choose **Delivery**, select a
+    zone, add a landmark, and submit. The Novac amount is food + platform fee +
+    delivery fee in one charge.
+11. As the kitchen, accept and mark the order ready. Sign in at `/rider/login`
+    as `08000000011` / `123456`, open **Open jobs**, and take it. The job shows
+    the fee, kitchen, zone and landmark. Confirm pickup with the kitchen's
+    six-character code.
+12. The student page shows **Rider on the way** and a four-digit delivery code.
+    The rider enters that code to complete the delivery. A wrong code is
+    rejected, and the rider never receives the student's delivery code from the
+    server.
+13. Open the admin **Delivery** tab to see the live board, delivery zones,
+    rider approvals and bank details, and rider earnings. Run **Run rider
+    payouts** to pay each rider the delivery fees for completed deliveries,
+    behind the same bank name check as vendor payouts.
+14. To see the no-rider path, mark a delivery order ready and do not take it as
+    a rider. After 15 minutes the student can switch to pickup for a delivery
+    fee refund, or keep waiting. An admin can also fail a delivery before
+    pickup for a full refund.
 
 ---
 
@@ -160,8 +193,14 @@ Payments: `INITIATED → PENDING → SUCCESSFUL → REFUNDED` plus `FAILED`,
 `ABANDONED` because Novac retries and events can arrive out of order. A
 successful payment is never downgraded.
 
-Orders: `AWAITING_PAYMENT → PAID → ACCEPTED → READY → COLLECTED`, with
-`REJECTED → REFUNDED`, `PAYMENT_FAILED` and `ABANDONED` branches.
+Orders, pickup: `AWAITING_PAYMENT → PAID → ACCEPTED → READY → COLLECTED`,
+with `REJECTED → REFUNDED`, `EXPIRED`, `PAYMENT_FAILED` and `ABANDONED`
+branches.
+
+Orders, delivery: `AWAITING_PAYMENT → PAID → ACCEPTED → READY → ASSIGNED →
+PICKED_UP → DELIVERED`. A delivery that cannot be completed before pickup can
+be failed for a full refund. Delivery orders never use the pickup code as
+proof of handoff, and the kitchen cannot collect them from the counter.
 
 ### Webhooks
 
@@ -177,7 +216,17 @@ mismatch is logged but accepted, in live mode it is rejected only when
 
 ### Refunds and the 10-minute rule
 
-- A vendor reject or admin refund always refunds the **full verified amount**.
+- A vendor reject or admin refund before pickup always refunds the **full
+  verified amount**.
+- Delivery has one **partial refund** path: when a student switches an
+  unassigned delivery to pickup, only the delivery fee is refunded through
+  Novac's partial-refund endpoint. The order keeps its food charge and becomes
+  a pickup order.
+- The `Refund.kind` column separates `FULL` from `PARTIAL`, so full-refund
+  reconciliation never mistakes a delivery-fee refund for a refunded order.
+- After a rider has picked the food up, neither the student nor an admin can
+  refund it from the product. The delivery must be completed or handled
+  outside the app.
 - In test mode, if Novac refuses a refund, the refund is recorded as `SIMULATED`
   and labelled in the UI. It is never presented as a real refund.
 - A `PAID` order not accepted within 10 minutes is rejected and refunded. Because
@@ -187,8 +236,9 @@ mismatch is logged but accepted, in live mode it is rejected only when
 
 ### Order notifications
 
-Paid, accepted, ready, rejected, refunded and payment-failed transitions queue
-one deduped `Notification` row per channel, then dispatch best-effort. A
+Paid, accepted, ready, rider-picked-up, delivered, rejected, refunded,
+expired and payment-failed transitions queue one deduped `Notification` row per
+channel, then dispatch best-effort. A
 provider failure never rolls back the order transition; failed rows retry
 lazily (order poll, admin overview, cron) up to three attempts. The admin
 console’s **Notification log** shows `SENT`, `FAILED` or `SIMULATED`.
@@ -210,13 +260,26 @@ console’s **Notification log** shows `SENT`, `FAILED` or `SIMULATED`.
 
 ### Payouts
 
-- Batch = sum of `COLLECTED` orders where `payoutId` is null and `splitSettled`
-  is false.
-- The vendor receives the **subtotal only**; the platform fee stays with Nosh.
+Vendor batches:
+
+- Batch = sum of `COLLECTED` pickup orders and `DELIVERED` delivery orders
+  where `payoutId` is null and `splitSettled` is false.
+- The vendor receives the **subtotal only**; the platform fee and delivery fee
+  stay outside the vendor batch.
 - A Novac bank account-name check must succeed before the transfer.
 - Payouts are behind `FEATURE_PAYOUTS`.
 - Test-mode refusals are recorded as `SIMULATED` and labelled. Live failures
   release the orders back to the unassigned pool and mark the batch `FAILED`.
+
+Rider batches:
+
+- Batch = sum of the delivery fee for `DELIVERED` orders where
+  `riderPayoutId` is null.
+- Each rider gets one transfer per batch, with the same bank name check.
+- Rider payouts are separate from vendor payouts and have their own
+  `RiderPayout` reference (`RIDERPAYOUT-...`).
+- Test-mode refusals are recorded as `SIMULATED`; a live failure releases the
+  orders so the next batch retries them.
 
 ### Split payments
 
@@ -318,6 +381,7 @@ Every variable is listed in `.env.example`. Required for a working payment flow:
 | `NEXT_PUBLIC_APP_URL` | Public base URL for Novac redirects |
 | `PLATFORM_FEE_KOBO` | Default platform fee in kobo |
 | `FEATURE_PAYOUTS` | Enable settlement batches |
+| `FEATURE_DELIVERY` | Enable delivery zones, rider jobs and delivery checkout (default true) |
 | `FEATURE_SPLIT` | Enable optional split settlement |
 | `CRON_SECRET` | Protects the optional auto-reject cron endpoint |
 
@@ -344,6 +408,17 @@ tests**; no test contacts the real API. The suite covers:
 - reject/refund, test-mode `SIMULATED` refunds, and the 10-minute auto-reject
 - payout batching: subtotal only, idempotent, excludes split-settled orders,
   test-mode `SIMULATED` payouts
+- delivery checkout: one Novac charge covers food, platform fee and delivery
+  fee; zone and landmark are required
+- rider jobs: two riders cannot take the same job; the kitchen pickup code
+  confirms pickup and the student delivery code confirms delivery; a wrong
+  delivery code is rejected
+- delivery refunds: switching to pickup refunds only the delivery fee as
+  `PARTIAL`; failing before pickup refunds the full order; post-pickup refunds
+  are refused
+- delivery settlements: riders are paid the delivery fees, vendors the food
+  subtotal of delivered orders, and missing rider bank details leave earnings
+  unpaid
 
 ### Deploy
 
@@ -366,23 +441,27 @@ tests**; no test contacts the real API. The suite covers:
 app/
   page.tsx                    landing / kitchens
   v/[slug]/                   menu + cart + checkout form
-  o/[reference]/              student ticket, pickup code and timeline
+  o/[reference]/              student ticket, pickup or delivery code, timeline
   vendor/                     staff phone+PIN login, server sessions, live board
+  rider/                      rider phone+PIN login and open/active jobs
   me/                         optional student account, history and reorder
-  admin/                      menus, refunds, payouts, settings
+  admin/                      menus, delivery, refunds, payouts, settings
   demo/                       judge guide and seeded logins
   api/
     orders/                   create order, student poll + verify
     webhooks/novac/           store-then-process webhook
     vendor/                   login, dashboard poll, actions, collect, settings
+    rider/                    login, jobs, take, pickup, deliver
     student/                  register, login, logout, account, spots
-    admin/                    login, overview, vendors, menu, refunds, payouts, settings
+    admin/                    login, overview, vendors, delivery, refunds, payouts, settings
     cron/auto-reject/         optional protected worker
     health/                   DB + config presence
 components/
-  order-builder.tsx           cart and checkout form
-  order-tracker.tsx           student live ticket
+  order-builder.tsx           cart, pickup/delivery choice and checkout form
+  order-tracker.tsx           student live ticket, rider card and codes
   vendor-console.tsx          kitchen board, chime, pickup code
+  rider-login.tsx             rider phone and PIN sign in
+  rider-console.tsx           open jobs, active deliveries, earnings
   student-login.tsx           phone and PIN sign in or create account
   student-account.tsx         active orders, history, reorder, saved spots
   admin-console.tsx           operations console
@@ -398,6 +477,8 @@ lib/
   student-auth.ts             student registration, PIN login and sessions
   student-account.ts          order history, guest order attach, saved spots
   reorder.ts                  rebuild a past cart at current prices
+  delivery.ts                 zones, rider jobs, delivery codes, partial refunds
+  rider-auth.ts               rider PIN login, approval gate and sessions
 prisma/
   schema.prisma               Nosh data model
   seed.ts                     idempotent demo
@@ -411,16 +492,22 @@ Key data rules:
 - `PaymentEvent` records every real payment transition with its source.
 - `WebhookEvent` stores the raw payload, source IP, allowlist result and outcome.
 - `NovacLog` stores redacted request/response pairs.
-- `Payout.orderIds` plus `Order.payoutId` make batch membership explicit.
-- `Refund` rows keep the provider reference, amount and failure reason.
+- `Payout.orderIds` plus `Order.payoutId` make vendor batch membership explicit.
+- `RiderPayout.orderIds` plus `Order.riderPayoutId` make rider batch membership explicit.
+- `Refund` rows keep the provider reference, amount, `FULL`/`PARTIAL` kind and
+  failure reason.
+- `DeliveryZone.vendorId` null means a campus default; a kitchen's own zones
+  replace the default list for that kitchen.
+- `Order.fulfilment` is `PICKUP` or `DELIVERY`; delivery stores the zone name,
+  landmark, flat fee, fee refunded, rider id, delivery code and timestamps.
 
 ---
 
 ## Security notes
 
-- Staff and student PINs are hashed with scrypt. Vendor and student sessions
-  are server-side rows behind httpOnly, secure, sameSite=lax cookies; sign out
-  deletes the row. The two session types are separate.
+- Staff, student and rider PINs are hashed with scrypt. Vendor, student and
+  rider sessions are server-side rows behind httpOnly, secure, sameSite=lax
+  cookies; sign out deletes the row. The three session types are separate.
 - Guest checkout never requires an account. A guest order joins an account
   only when the order phone matches the account and the reference is in that
   browser's local order list.
@@ -430,17 +517,21 @@ Key data rules:
 - No secrets are committed. `.env`, `.env.local` and `.next` are ignored.
 - API errors do not echo keys. `NovacLog` redacts key material.
 - Pickup codes are unique per vendor and can only be consumed once.
+- Delivery codes are four digits, returned only to the student's order page and
+  email, never to a rider API. Riders see the student's first name, zone,
+  landmark and a call link; the phone is hidden after delivery.
 
 ## What is deliberately not built
 
 - Saved cards and payment methods. The account stores order history only.
-- Delivery riders, Nosh is pickup only. Delivery spots are stored for the
-  delivery phase.
-- Ratings, favourites and push notifications.
-- Partial refunds from the UI (the Novac partial-refund client exists; the
-  product refunds the full verified amount).
+- Live rider GPS, route optimisation and proof-of-delivery photos.
+- Favourites and push notifications.
+- Refunds after rider pickup, or discretionary partial refunds beyond the
+  delivery-fee switch. The product refunds the full verified amount before
+  pickup.
 - A multi-admin role model. One admin password is the whole role system.
-- Always-on background workers. The 10-minute rule is lazy plus optional cron.
+- Always-on background workers. The 10-minute rule, delivery offer window and
+  notification retries are lazy plus optional cron.
 
 ## Team
 

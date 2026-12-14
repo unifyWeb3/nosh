@@ -15,6 +15,9 @@ const VISIBLE_STATUSES = [
   "PAID",
   "ACCEPTED",
   "READY",
+  "ASSIGNED",
+  "PICKED_UP",
+  "DELIVERED",
   "COLLECTED",
   "EXPIRED",
   "REJECTED",
@@ -62,8 +65,10 @@ export async function GET() {
         db.order.aggregate({
           where: {
             vendorId: vendor.id,
-            status: "COLLECTED",
-            collectedAt: { gte: startOfToday },
+            OR: [
+              { status: "COLLECTED", collectedAt: { gte: startOfToday } },
+              { status: "DELIVERED", deliveredAt: { gte: startOfToday } },
+            ],
           },
           _sum: { subtotalKobo: true },
           _count: { _all: true },
@@ -71,7 +76,7 @@ export async function GET() {
         db.order.aggregate({
           where: {
             vendorId: vendor.id,
-            status: { in: ["COLLECTED", "EXPIRED"] },
+            status: { in: ["COLLECTED", "EXPIRED", "DELIVERED"] },
             payoutId: null,
             splitSettled: false,
           },
@@ -80,7 +85,17 @@ export async function GET() {
         db.order.aggregate({
           where: {
             vendorId: vendor.id,
-            status: { in: ["PAID", "ACCEPTED", "READY", "COLLECTED"] },
+            status: {
+              in: [
+                "PAID",
+                "ACCEPTED",
+                "READY",
+                "ASSIGNED",
+                "PICKED_UP",
+                "DELIVERED",
+                "COLLECTED",
+              ],
+            },
             paidAt: { gte: startOfToday, lte: now },
           },
           _sum: { subtotalKobo: true },
@@ -89,8 +104,16 @@ export async function GET() {
         db.order.aggregate({
           where: {
             vendorId: vendor.id,
-            status: "COLLECTED",
-            collectedAt: { gte: startOfYesterday, lt: sameTimeYesterday },
+            OR: [
+              {
+                status: "COLLECTED",
+                collectedAt: { gte: startOfYesterday, lt: sameTimeYesterday },
+              },
+              {
+                status: "DELIVERED",
+                deliveredAt: { gte: startOfYesterday, lt: sameTimeYesterday },
+              },
+            ],
           },
           _sum: { subtotalKobo: true },
         }),

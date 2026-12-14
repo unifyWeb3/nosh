@@ -62,7 +62,13 @@ interface DashboardData {
   }>;
 }
 
-const ACTIVE = new Set(["PAID", "ACCEPTED", "READY"]);
+const ACTIVE = new Set([
+  "PAID",
+  "ACCEPTED",
+  "READY",
+  "ASSIGNED",
+  "PICKED_UP",
+]);
 
 function playNewOrderChime() {
   try {
@@ -351,7 +357,12 @@ export function VendorConsole() {
     return {
       paid: orders.filter((order) => order.status === "PAID"),
       accepted: orders.filter((order) => order.status === "ACCEPTED"),
-      ready: orders.filter((order) => order.status === "READY"),
+      ready: orders.filter(
+        (order) =>
+          order.status === "READY" ||
+          order.status === "ASSIGNED" ||
+          order.status === "PICKED_UP"
+      ),
       done: orders.filter((order) => !ACTIVE.has(order.status)),
     };
   }, [data]);
@@ -620,7 +631,7 @@ export function VendorConsole() {
       >
         <div className="min-w-[180px] flex-1">
           <label className="label" htmlFor="collect-code">
-            Collect a ready order
+            Collect a pickup order
           </label>
           <input
             id="collect-code"
@@ -643,6 +654,10 @@ export function VendorConsole() {
         >
           {collecting ? "Checking…" : "Collect order"}
         </button>
+        <p className="w-full text-[11px] leading-4 text-ink/40">
+          Pickup orders only. Delivery orders are completed by the rider with
+          the student&apos;s delivery code.
+        </p>
         {collectMessage ? (
           <p className="w-full text-xs text-ink/60">{collectMessage}</p>
         ) : null}
@@ -671,7 +686,7 @@ export function VendorConsole() {
           timeField="acceptedAt"
         />
         <OrderColumn
-          title="Ready for pickup"
+          title="Ready / with rider"
           accent="border-forest/30"
           orders={grouped.ready}
           empty="Nothing waiting at the counter."
@@ -921,14 +936,24 @@ function OrderColumn({
                   ))}
                 </ul>
 
-                {order.collectorName ? (
+                {order.fulfilment === "DELIVERY" ? (
+                  <p className="mt-2 rounded-lg border-l-4 border-forest/40 bg-forest/5 px-3 py-2 text-xs leading-5 text-forest">
+                    <span className="font-semibold">Deliver to:</span>{" "}
+                    {[order.deliveryZoneName, order.deliveryLandmark]
+                      .filter(Boolean)
+                      .join(" · ")}
+                  </p>
+                ) : order.collectorName ? (
                   <p className="mt-2 rounded-lg border-l-4 border-leaf/60 bg-leaf/10 px-3 py-2 text-xs leading-5 text-forest">
                     <span className="font-semibold">Collected by:</span>{" "}
                     {order.collectorName}
                   </p>
                 ) : null}
 
-                {order.status === "READY" && order.readyAt && now !== undefined ? (
+                {order.fulfilment === "PICKUP" &&
+                order.status === "READY" &&
+                order.readyAt &&
+                now !== undefined ? (
                   (() => {
                     const window_ = collectionWindow(order.readyAt, now);
                     const minutes = Math.ceil(window_.expiresInMs / 60_000);
@@ -945,6 +970,21 @@ function OrderColumn({
                       </p>
                     );
                   })()
+                ) : order.fulfilment === "DELIVERY" &&
+                  order.status === "READY" ? (
+                  <p className="mt-2 text-[11px] font-medium text-[#7c5c1d]">
+                    Waiting for a rider
+                  </p>
+                ) : order.fulfilment === "DELIVERY" &&
+                  order.status === "ASSIGNED" ? (
+                  <p className="mt-2 text-[11px] font-medium text-forest">
+                    {order.rider?.name ?? "Rider"} is picking up
+                  </p>
+                ) : order.fulfilment === "DELIVERY" &&
+                  order.status === "PICKED_UP" ? (
+                  <p className="mt-2 text-[11px] font-medium text-forest">
+                    Picked up by {order.rider?.name ?? "the rider"}
+                  </p>
                 ) : null}
 
                 {order.specialInstructions ? (
@@ -955,7 +995,11 @@ function OrderColumn({
                 ) : null}
 
                 <div className="mt-2 flex items-center justify-between text-[11px] text-ink/45">
-                  <span>Pickup {order.pickupSlot}</span>
+                  <span>
+                    {order.fulfilment === "DELIVERY"
+                      ? `Delivery · ${order.deliveryZoneName ?? "zone"}`
+                      : `Pickup ${order.pickupSlot}`}
+                  </span>
                   <span className="font-mono">{formatNaira(order.totalKobo)}</span>
                 </div>
 
@@ -990,7 +1034,7 @@ function OrderColumn({
                       Mark ready
                     </button>
                   ) : null}
-                  {order.status === "READY" ? (
+                  {order.status === "READY" && order.fulfilment === "PICKUP" ? (
                     <p className="rounded-lg bg-forest/5 px-3 py-1.5 font-mono text-sm font-bold tracking-[0.2em] text-forest">
                       {order.pickupCode}
                     </p>

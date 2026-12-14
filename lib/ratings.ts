@@ -2,7 +2,7 @@ import { ApiError } from "@/lib/api";
 import { getDb } from "@/lib/db";
 
 /**
- * Students rate an order after collection. The unguessable order reference is
+ * Students rate an order after collection or delivery. The unguessable order reference is
  * the capability (same as the tracking page itself); until student accounts
  * exist there is no stronger identity to check against. One rating per order.
  */
@@ -15,10 +15,10 @@ export async function rateCollectedOrder(
     select: { id: true, status: true },
   });
   if (!order) throw new ApiError(404, "Order not found.", "NOT_FOUND");
-  if (order.status !== "COLLECTED") {
+  if (order.status !== "COLLECTED" && order.status !== "DELIVERED") {
     throw new ApiError(
       409,
-      "You can rate this order once it has been collected.",
+      "You can rate this order once it has been collected or delivered.",
       "INVALID_STATE"
     );
   }

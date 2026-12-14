@@ -1,8 +1,9 @@
 import type { Prisma } from "@prisma/client";
 import { getDb } from "@/lib/db";
-import { getFeatureSplit, getAppUrl } from "@/lib/env";
+import { getFeatureDelivery, getFeatureSplit, getAppUrl } from "@/lib/env";
+import { resolveDeliveryZone } from "@/lib/delivery";
 import { getPlatformFeeKobo } from "@/lib/settings";
-import { newOrderReference, newPickupCode } from "@/lib/ids";
+import { newDeliveryCode, newOrderReference, newPickupCode } from "@/lib/ids";
 import { koboToNaira } from "@/lib/money";
 import {
   isAllowedNovacCheckoutUrl,
@@ -40,6 +41,9 @@ export interface CreateOrderInput {
   collectorName?: string | null;
   idempotencyKey?: string | null;
   studentId?: string | null;
+  fulfilment?: "PICKUP" | "DELIVERY";
+  deliveryZoneId?: string | null;
+  deliveryLandmark?: string | null;
 }
 
 export interface CreateOrderResult {
@@ -138,6 +142,61 @@ export async function createOrderWithCheckout(
     };
   }
 
+  const wantsDelivery = input.fulfilment === "DELIVERY";
+  if (wantsDelivery && !getFeatureDelivery()) {
+    return {
+      ok: false,
+      orderReference: null,
+      paymentRedirectUrl: null,
+      orderId: null,
+      error: "Delivery is not available right now. Choose pickup instead.",
+      splitUsed: false,
+      splitFellBack: false,
+    };
+  }
+  let deliveryZone: Awaited<ReturnType<typeof resolveDeliveryZone>> | null = null;
+  if (wantsDelivery) {
+    if (!input.deliveryZoneId) {
+      return {
+        ok: false,
+        orderReference: null,
+        paymentRedirectUrl: null,
+        orderId: null,
+        error: "Choose a delivery zone so we can price the ride.",
+        splitUsed: false,
+        splitFellBack: false,
+      };
+    }
+    try {
+      deliveryZone = await resolveDeliveryZone(vendor.id, input.deliveryZoneId);
+    } catch (error) {
+      return {
+        ok: false,
+        orderReference: null,
+        paymentRedirectUrl: null,
+        orderId: null,
+        error:
+          error instanceof Error
+            ? error.message
+            : "That delivery zone is not available for this kitchen.",
+        splitUsed: false,
+        splitFellBack: false,
+      };
+    }
+    if ((input.deliveryLandmark ?? "").trim().length < 3) {
+      return {
+        ok: false,
+        orderReference: null,
+        paymentRedirectUrl: null,
+        orderId: null,
+        error: "Add a landmark or hostel so the rider can find you.",
+        splitUsed: false,
+        splitFellBack: false,
+      };
+    }
+  }
+  const deliveryFeeKobo = wantsDelivery ? (deliveryZone?.feeKobo ?? 0) : 0;
+
   const menuById = new Map(vendor.menuItems.map((item) => [item.id, item]));
   const snapshots: OrderItemSnapshot[] = [];
   for (const line of input.items) {
@@ -216,7 +275,7 @@ export async function createOrderWithCheckout(
     0
   );
   const platformFeeKobo = await getPlatformFeeKobo();
-  const totalKobo = subtotalKobo + platformFeeKobo;
+  const totalKobo = subtotalKobo + platformFeeKobo + deliveryFeeKobo;
   const reference = newOrderReference(vendor.slug);
   const pickupCode = await uniquePickupCode(vendor.id);
 
@@ -245,6 +304,14 @@ export async function createOrderWithCheckout(
             pickupSlot: input.pickupSlot,
             specialInstructions: input.specialInstructions?.trim() || null,
             collectorName: input.collectorName?.trim() || null,
+            fulfilment: wantsDelivery ? "DELIVERY" : "PICKUP",
+            deliveryZoneId: deliveryZone?.id ?? null,
+            deliveryZoneName: deliveryZone?.name ?? null,
+            deliveryFeeKobo,
+            deliveryLandmark: wantsDelivery
+              ? input.deliveryLandmark?.trim() || null
+              : null,
+            deliveryCode: wantsDelivery ? newDeliveryCode() : null,
             idempotencyKey: input.idempotencyKey?.trim() || null,
             status: "AWAITING_PAYMENT",
           },
@@ -342,6 +409,7 @@ export async function createOrderWithCheckout(
       orderReference: created.reference,
       vendorId: vendor.id,
       vendorSlug: vendor.slug,
+      fulfilment: wantsDelivery ? "DELIVERY" : "PICKUP",
     },
   };
 

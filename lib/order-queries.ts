@@ -18,6 +18,7 @@ export const orderInclude = {
     },
   },
   rating: true,
+  rider: { select: { id: true, name: true, phone: true } },
 } satisfies Prisma.OrderInclude;
 
 export async function getOrderByReference(reference: string) {

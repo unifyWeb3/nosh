@@ -47,7 +47,12 @@ export async function markOrderReady(vendorId: string, orderId: string) {
 export async function collectOrderByCode(vendorId: string, rawCode: string) {
   const code = rawCode.trim().toUpperCase();
   const ready = await getDb().order.findFirst({
-    where: { vendorId, pickupCode: code, status: "READY" },
+    where: {
+      vendorId,
+      pickupCode: code,
+      status: "READY",
+      fulfilment: "PICKUP",
+    },
     select: { id: true },
   });
   if (!ready) {
@@ -60,8 +65,10 @@ export async function collectOrderByCode(vendorId: string, rawCode: string) {
 
   return getDb().$transaction(async (tx) => {
     await tx.$queryRaw`SELECT id FROM "Order" WHERE id = ${ready.id} FOR UPDATE`;
-    const fresh = await tx.order.findFirst({ where: { id: ready.id, vendorId } });
-    if (!fresh || fresh.status !== "READY") {
+    const fresh = await tx.order.findFirst({
+      where: { id: ready.id, vendorId },
+    });
+    if (!fresh || fresh.status !== "READY" || fresh.fulfilment !== "PICKUP") {
       throw new ApiError(
         409,
         "That pickup code is no longer ready. It may already be collected.",

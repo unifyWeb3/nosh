@@ -40,6 +40,9 @@ enum OrderStatus {
   PAID
   ACCEPTED
   READY
+  ASSIGNED
+  PICKED_UP
+  DELIVERED
   COLLECTED
   REJECTED
   REFUNDED
@@ -48,11 +51,21 @@ enum OrderStatus {
   EXPIRED
 }
 
+enum Fulfilment {
+  PICKUP
+  DELIVERY
+}
+
 enum PayoutStatus {
   PENDING
   SUCCESSFUL
   FAILED
   SIMULATED
+}
+
+enum RefundKind {
+  FULL
+  PARTIAL
 }
 
 enum RefundStatus {
@@ -76,6 +89,8 @@ enum NotificationEvent {
   REFUNDED
   PAYMENT_FAILED
   EXPIRED
+  PICKED_UP
+  DELIVERED
 }
 
 enum StaffRole {
@@ -92,27 +107,28 @@ enum NotificationStatus {
 }
 
 model Vendor {
-  id                 String     @id @default(cuid())
-  slug               String     @unique
-  name               String
-  location           String
-  isOpen             Boolean    @default(true)
-  prepMinutes        Int        @default(15)
-  opensAtMinutes     Int?
-  closesAtMinutes    Int?
-  payoutBankCode     String?
+  id                  String   @id @default(cuid())
+  slug                String   @unique
+  name                String
+  location            String
+  isOpen              Boolean  @default(true)
+  prepMinutes         Int      @default(15)
+  opensAtMinutes      Int?
+  closesAtMinutes     Int?
+  payoutBankCode      String?
   payoutAccountNumber String?
-  payoutAccountName  String?
-  pinHash            String
-  splitReferenceCode String?
-  createdAt          DateTime   @default(now())
-  updatedAt          DateTime   @updatedAt
+  payoutAccountName   String?
+  pinHash             String
+  splitReferenceCode  String?
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
 
-  menuItems MenuItem[]
-  orders    Order[]
-  payouts   Payout[]
-  staffLinks VendorStaffVendor[]
+  menuItems     MenuItem[]
+  orders        Order[]
+  payouts       Payout[]
+  staffLinks    VendorStaffVendor[]
   staffSessions VendorSession[]
+  deliveryZones DeliveryZone[]
 
   @@index([isOpen])
 }
@@ -123,13 +139,13 @@ model MenuItem {
   vendor      Vendor   @relation(fields: [vendorId], references: [id], onDelete: Cascade)
   name        String
   description String?
-  category    String    @default("Mains")
+  category    String   @default("Mains")
   priceKobo   Int
-  available   Boolean   @default(true)
+  available   Boolean  @default(true)
   imageUrl    String?
-  sortOrder   Int       @default(0)
-  createdAt   DateTime  @default(now())
-  updatedAt   DateTime  @updatedAt
+  sortOrder   Int      @default(0)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
 
   modifiers MenuItemModifier[]
 
@@ -137,68 +153,88 @@ model MenuItem {
 }
 
 model Order {
-  id               String      @id @default(cuid())
-  vendorId         String
-  vendor           Vendor      @relation(fields: [vendorId], references: [id], onDelete: Cascade)
-  reference        String      @unique
-  customerName     String
-  customerPhone    String
-  customerEmail    String
-  studentId        String?
-  student          Student?    @relation(fields: [studentId], references: [id], onDelete: SetNull)
-  itemsJson        Json
-  subtotalKobo     Int
-  platformFeeKobo  Int
-  totalKobo        Int
-  pickupCode       String
-  pickupSlot       String
-  specialInstructions String?
-  collectorName    String?
-  idempotencyKey   String?     @unique
-  status           OrderStatus @default(AWAITING_PAYMENT)
-  rejectionReason  String?
-  splitSettled     Boolean     @default(false)
-  payoutId         String?
-  payout           Payout?     @relation(fields: [payoutId], references: [id], onDelete: SetNull)
-  paidAt           DateTime?
-  acceptedAt       DateTime?
-  readyAt          DateTime?
-  collectedAt      DateTime?
-  rejectedAt       DateTime?
-  refundedAt       DateTime?
-  expiredAt        DateTime?
-  createdAt        DateTime    @default(now())
-  updatedAt        DateTime    @updatedAt
+  id                       String        @id @default(cuid())
+  vendorId                 String
+  vendor                   Vendor        @relation(fields: [vendorId], references: [id], onDelete: Cascade)
+  reference                String        @unique
+  customerName             String
+  customerPhone            String
+  customerEmail            String
+  studentId                String?
+  student                  Student?      @relation(fields: [studentId], references: [id], onDelete: SetNull)
+  itemsJson                Json
+  subtotalKobo             Int
+  platformFeeKobo          Int
+  totalKobo                Int
+  pickupCode               String
+  pickupSlot               String
+  specialInstructions      String?
+  collectorName            String?
+  fulfilment               Fulfilment    @default(PICKUP)
+  deliveryZoneId           String?
+  deliveryZone             DeliveryZone? @relation(fields: [deliveryZoneId], references: [id], onDelete: SetNull)
+  deliveryZoneName         String?
+  deliveryFeeKobo          Int           @default(0)
+  deliveryLandmark         String?
+  deliveryCode             String?
+  deliveryFeeRefundedKobo  Int           @default(0)
+  deliveryKeepWaitingUntil DateTime?
+  riderId                  String?
+  rider                    Rider?        @relation(fields: [riderId], references: [id], onDelete: SetNull)
+  riderPayoutId            String?
+  riderPayout              RiderPayout?  @relation(fields: [riderPayoutId], references: [id], onDelete: SetNull)
+  assignedAt               DateTime?
+  pickedUpAt               DateTime?
+  deliveredAt              DateTime?
+  deliveryFailedAt         DateTime?
+  idempotencyKey           String?       @unique
+  status                   OrderStatus   @default(AWAITING_PAYMENT)
+  rejectionReason          String?
+  splitSettled             Boolean       @default(false)
+  payoutId                 String?
+  payout                   Payout?       @relation(fields: [payoutId], references: [id], onDelete: SetNull)
+  paidAt                   DateTime?
+  acceptedAt               DateTime?
+  readyAt                  DateTime?
+  collectedAt              DateTime?
+  rejectedAt               DateTime?
+  refundedAt               DateTime?
+  expiredAt                DateTime?
+  createdAt                DateTime      @default(now())
+  updatedAt                DateTime      @updatedAt
 
-  payment Payment?
+  payment       Payment?
   notifications Notification[]
-  rating Rating?
+  rating        Rating?
 
   @@unique([vendorId, pickupCode])
   @@index([vendorId, status, createdAt])
   @@index([status, paidAt])
   @@index([payoutId])
   @@index([studentId, createdAt])
+  @@index([riderId, status])
+  @@index([fulfilment, status])
+  @@index([riderPayoutId])
 }
 
 model VendorStaff {
-  id        String     @id @default(cuid())
+  id        String    @id @default(cuid())
   name      String
-  phone     String     @unique
+  phone     String    @unique
   pinHash   String
-  role      StaffRole  @default(STAFF)
-  createdAt DateTime   @default(now())
-  updatedAt DateTime   @updatedAt
+  role      StaffRole @default(STAFF)
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
 
   links    VendorStaffVendor[]
   sessions VendorSession[]
 }
 
 model VendorStaffVendor {
-  staffId  String
-  vendorId String
-  staff    VendorStaff @relation(fields: [staffId], references: [id], onDelete: Cascade)
-  vendor   Vendor      @relation(fields: [vendorId], references: [id], onDelete: Cascade)
+  staffId   String
+  vendorId  String
+  staff     VendorStaff @relation(fields: [staffId], references: [id], onDelete: Cascade)
+  vendor    Vendor      @relation(fields: [vendorId], references: [id], onDelete: Cascade)
   createdAt DateTime    @default(now())
 
   @@id([staffId, vendorId])
@@ -260,6 +296,77 @@ model StudentSavedSpot {
   @@index([studentId, sortOrder])
 }
 
+model DeliveryZone {
+  id        String   @id @default(cuid())
+  vendorId  String?
+  vendor    Vendor?  @relation(fields: [vendorId], references: [id], onDelete: Cascade)
+  name      String
+  feeKobo   Int
+  active    Boolean  @default(true)
+  sortOrder Int      @default(0)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  orders Order[]
+
+  @@unique([vendorId, name])
+  @@index([vendorId, active])
+}
+
+model Rider {
+  id            String   @id @default(cuid())
+  name          String
+  phone         String   @unique
+  pinHash       String
+  approved      Boolean  @default(false)
+  bankCode      String?
+  accountNumber String?
+  accountName   String?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  sessions RiderSession[]
+  orders   Order[]
+  payouts  RiderPayout[]
+
+  @@index([approved])
+}
+
+model RiderSession {
+  id        String   @id @default(cuid())
+  tokenHash String   @unique
+  riderId   String
+  rider     Rider    @relation(fields: [riderId], references: [id], onDelete: Cascade)
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+
+  @@index([riderId])
+  @@index([expiresAt])
+}
+
+model RiderPayout {
+  id            String       @id @default(cuid())
+  riderId       String
+  rider         Rider        @relation(fields: [riderId], references: [id], onDelete: Cascade)
+  reference     String       @unique
+  bankCode      String
+  accountNumber String
+  accountName   String
+  amountKobo    Int
+  narration     String
+  purpose       String
+  status        PayoutStatus @default(PENDING)
+  orderIds      String[]     @default([])
+  failureReason String?
+  createdAt     DateTime     @default(now())
+  completedAt   DateTime?
+
+  orders Order[]
+
+  @@index([riderId, createdAt])
+  @@index([status])
+}
+
 model Payment {
   id              String        @id @default(cuid())
   orderId         String        @unique
@@ -287,34 +394,34 @@ model Payment {
 }
 
 model PaymentEvent {
-  id         String        @id @default(cuid())
+  id         String         @id @default(cuid())
   paymentId  String
-  payment    Payment       @relation(fields: [paymentId], references: [id], onDelete: Cascade)
+  payment    Payment        @relation(fields: [paymentId], references: [id], onDelete: Cascade)
   fromStatus PaymentStatus?
   toStatus   PaymentStatus
   source     EventSource
   raw        Json?
-  createdAt  DateTime      @default(now())
+  createdAt  DateTime       @default(now())
 
   @@index([paymentId, createdAt])
 }
 
 model Payout {
-  id             String       @id @default(cuid())
-  vendorId       String
-  vendor         Vendor       @relation(fields: [vendorId], references: [id], onDelete: Cascade)
-  reference      String       @unique
-  bankCode       String
-  accountNumber  String
-  accountName    String
-  amountKobo     Int
-  narration      String
-  purpose        String
-  status         PayoutStatus @default(PENDING)
-  orderIds       String[]     @default([])
-  failureReason  String?
-  createdAt      DateTime     @default(now())
-  completedAt    DateTime?
+  id            String       @id @default(cuid())
+  vendorId      String
+  vendor        Vendor       @relation(fields: [vendorId], references: [id], onDelete: Cascade)
+  reference     String       @unique
+  bankCode      String
+  accountNumber String
+  accountName   String
+  amountKobo    Int
+  narration     String
+  purpose       String
+  status        PayoutStatus @default(PENDING)
+  orderIds      String[]     @default([])
+  failureReason String?
+  createdAt     DateTime     @default(now())
+  completedAt   DateTime?
 
   orders Order[]
 
@@ -327,6 +434,7 @@ model Refund {
   paymentId     String
   payment       Payment      @relation(fields: [paymentId], references: [id], onDelete: Cascade)
   reference     String       @unique
+  kind          RefundKind   @default(FULL)
   amountKobo    Int
   status        RefundStatus @default(PENDING)
   failureReason String?
@@ -390,15 +498,15 @@ model Notification {
 }
 
 model MenuItemModifier {
-  id        String   @id @default(cuid())
+  id         String   @id @default(cuid())
   menuItemId String
-  menuItem  MenuItem @relation(fields: [menuItemId], references: [id], onDelete: Cascade)
-  name      String
-  priceKobo Int      @default(0)
-  available Boolean  @default(true)
-  sortOrder Int      @default(0)
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  menuItem   MenuItem @relation(fields: [menuItemId], references: [id], onDelete: Cascade)
+  name       String
+  priceKobo  Int      @default(0)
+  available  Boolean  @default(true)
+  sortOrder  Int      @default(0)
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
 
   @@index([menuItemId, available])
 }

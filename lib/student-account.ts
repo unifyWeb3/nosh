@@ -134,6 +134,16 @@ export async function getStudentDashboard(
   };
 }
 
+export async function getStudentSpots(
+  studentId: string
+): Promise<StudentSpotView[]> {
+  return getDb().studentSavedSpot.findMany({
+    where: { studentId },
+    orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }],
+    select: { id: true, label: true, hall: true, detail: true },
+  });
+}
+
 export async function getStudentOrderForReorder(
   studentId: string,
   orderId: string

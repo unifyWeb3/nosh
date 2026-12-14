@@ -6,6 +6,7 @@ import { getOrderByReference } from "@/lib/order-queries";
 import { isCheckoutRedirectReturn, syncPaymentForOrderPoll } from "@/lib/payments";
 import { expireOrderIfUncollected } from "@/lib/expiry";
 import { syncPendingRefunds } from "@/lib/refunds";
+import { syncPendingDeliveryRefunds } from "@/lib/delivery";
 import { dispatchNotificationsForOrder } from "@/lib/notifications";
 
 export const dynamic = "force-dynamic";
@@ -66,10 +67,22 @@ export async function GET(
     }
 
     if (
-      order?.payment?.refunds?.some((refund) => refund.status === "PENDING")
+      order?.payment?.refunds?.some(
+        (refund) => refund.status === "PENDING" && refund.kind === "FULL"
+      )
     ) {
       await syncPendingRefunds({ paymentId: order.payment.id }).catch((error) => {
         console.error("[orders] pending-refund sync failed", error);
+      });
+      order = (await getOrderByReference(reference)) ?? order;
+    }
+    if (
+      order?.payment?.refunds?.some(
+        (refund) => refund.status === "PENDING" && refund.kind === "PARTIAL"
+      )
+    ) {
+      await syncPendingDeliveryRefunds({ limit: 5 }).catch((error) => {
+        console.error("[orders] partial-refund sync failed", error);
       });
       order = (await getOrderByReference(reference)) ?? order;
     }

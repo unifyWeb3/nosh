@@ -334,6 +334,55 @@ async function main(): Promise<void> {
     });
   }
 
+  // Campus-wide default delivery zones. A kitchen can override these with its
+  // own list from the admin Delivery tab.
+  const defaultZones = [
+    { name: "Moremi Hall", feeKobo: 30_000, sortOrder: 1 },
+    { name: "Awolowo Hall", feeKobo: 30_000, sortOrder: 2 },
+    { name: "Fajuyi Hall", feeKobo: 35_000, sortOrder: 3 },
+    { name: "Angola Hall", feeKobo: 35_000, sortOrder: 4 },
+    { name: "Off-campus, Ibadan Road", feeKobo: 50_000, sortOrder: 5 },
+  ];
+  for (const zone of defaultZones) {
+    const existing = await prisma.deliveryZone.findFirst({
+      where: { vendorId: null, name: zone.name },
+      select: { id: true },
+    });
+    if (existing) {
+      await prisma.deliveryZone.update({
+        where: { id: existing.id },
+        data: { feeKobo: zone.feeKobo, sortOrder: zone.sortOrder, active: true },
+      });
+    } else {
+      await prisma.deliveryZone.create({
+        data: { vendorId: null, ...zone, active: true },
+      });
+    }
+  }
+  console.log(`  delivery: ${defaultZones.length} default zones`);
+
+  // Demo rider for the delivery flow. The PIN is the shared demo PIN listed
+  // only in the README demo section.
+  await prisma.rider.upsert({
+    where: { phone: "08000000011" },
+    update: {
+      name: "Nosh Demo Rider",
+      approved: true,
+      bankCode: "058",
+      accountNumber: "0123456789",
+      accountName: "NOSH DEMO RIDER",
+    },
+    create: {
+      name: "Nosh Demo Rider",
+      phone: "08000000011",
+      pinHash: hashPin(DEMO_PIN),
+      approved: true,
+      bankCode: "058",
+      accountNumber: "0123456789",
+      accountName: "NOSH DEMO RIDER",
+    },
+  });
+
   // Demo student account for the account, history and reorder flow.
   await prisma.student.upsert({
     where: { phone: "08000000010" },

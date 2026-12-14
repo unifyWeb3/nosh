@@ -31,6 +31,9 @@ export const orderCreateSchema = z.object({
   specialInstructions: z.string().trim().max(240).optional(),
   collectorName: z.string().trim().min(2).max(60).optional(),
   idempotencyKey: z.string().trim().min(8).max(100).optional(),
+  fulfilment: z.enum(["PICKUP", "DELIVERY"]).default("PICKUP"),
+  deliveryZoneId: z.string().trim().min(1).max(80).optional(),
+  deliveryLandmark: z.string().trim().min(3).max(160).optional(),
 });
 
 export const ratingSchema = z.object({
@@ -201,4 +204,55 @@ export const settingsSchema = z.object({
 
 export const adminVendorListQuery = z.object({
   status: z.string().optional(),
+});
+
+export const riderLoginSchema = z.object({
+  phone: phoneSchema,
+  pin: z.string().regex(/^\d{6}$/, "PIN must be 6 digits."),
+});
+
+export const riderCodeSchema = z.object({
+  code: z.string().trim().min(1).max(12),
+});
+
+export const deliveryChoiceSchema = z.object({
+  choice: z.enum(["PICKUP", "WAIT"]),
+});
+
+export const deliveryZoneCreateSchema = z.object({
+  vendorId: z.string().trim().min(1).nullable().optional(),
+  name: z.string().trim().min(2).max(60),
+  feeKobo: z.number().int().min(0).max(2_000_000),
+  active: z.boolean().optional(),
+  sortOrder: z.number().int().min(0).max(999).optional(),
+});
+
+export const deliveryZoneUpdateSchema = z.object({
+  name: z.string().trim().min(2).max(60).optional(),
+  feeKobo: z.number().int().min(0).max(2_000_000).optional(),
+  active: z.boolean().optional(),
+  sortOrder: z.number().int().min(0).max(999).optional(),
+});
+
+export const riderCreateSchema = z.object({
+  name: z.string().trim().min(2).max(80),
+  phone: phoneSchema,
+  pin: z.string().regex(/^\d{6}$/, "PIN must be 6 digits."),
+  approved: z.boolean().optional(),
+  bankCode: z.string().trim().min(2).max(10).optional(),
+  accountNumber: z.string().trim().regex(/^\d{10}$/).optional(),
+  accountName: z.string().trim().min(2).max(120).optional(),
+});
+
+export const riderUpdateSchema = z.object({
+  name: z.string().trim().min(2).max(80).optional(),
+  approved: z.boolean().optional(),
+  pin: z.string().regex(/^\d{6}$/, "PIN must be 6 digits.").optional(),
+  bankCode: z.string().trim().min(2).max(10).nullable().optional(),
+  accountNumber: z.string().trim().regex(/^\d{10}$/).nullable().optional(),
+  accountName: z.string().trim().min(2).max(120).nullable().optional(),
+});
+
+export const failDeliverySchema = z.object({
+  reason: z.string().trim().max(300).optional(),
 });

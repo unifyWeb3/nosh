@@ -22,6 +22,7 @@ const REFUNDABLE_ORDER_STATUSES: OrderStatus[] = [
   "PAID",
   "ACCEPTED",
   "READY",
+  "ASSIGNED",
   "REJECTED",
 ];
 
@@ -117,6 +118,7 @@ export async function syncPendingRefunds(
   const rows = await getDb().refund.findMany({
     where: {
       status: "PENDING",
+      kind: "FULL",
       ...(options.paymentId ? { paymentId: options.paymentId } : {}),
     },
     orderBy: { createdAt: "asc" },
@@ -168,8 +170,10 @@ export async function refundOrder(
     return emptyResult("Order has no payment record.");
   }
 
-  const existing = order.payment.refunds.find((refund) =>
-    ["PENDING", "SUCCESSFUL", "SIMULATED"].includes(refund.status)
+  const existing = order.payment.refunds.find(
+    (refund) =>
+      refund.kind === "FULL" &&
+      ["PENDING", "SUCCESSFUL", "SIMULATED"].includes(refund.status)
   );
   if (existing) {
     if (existing.status === "PENDING") {
@@ -253,13 +257,15 @@ export async function refundOrder(
     });
     if (!fresh || !fresh.payment) return { refundId: null, error: "Order not found." };
 
-    const already = fresh.payment.refunds.find((refund) =>
-      ["PENDING", "SUCCESSFUL", "SIMULATED"].includes(refund.status)
+    const already = fresh.payment.refunds.find(
+      (refund) =>
+        refund.kind === "FULL" &&
+        ["PENDING", "SUCCESSFUL", "SIMULATED"].includes(refund.status)
     );
     if (already) return { refundId: already.id, existing: true, error: null };
 
     if (fresh.status !== "REJECTED") {
-      if (!["PAID", "ACCEPTED", "READY"].includes(fresh.status)) {
+      if (!["PAID", "ACCEPTED", "READY", "ASSIGNED"].includes(fresh.status)) {
         return {
           refundId: null,
           error: `Order is ${fresh.status}; it cannot be rejected now.`,

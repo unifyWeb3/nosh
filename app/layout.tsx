@@ -9,7 +9,7 @@ export const metadata: Metadata = {
     template: "%s · Nosh",
   },
   description:
-    "Nosh is campus food pre-order for OAU. Order ahead, pay with Novac, collect with a pickup code.",
+    "Nosh is campus food pre-order for OAU. Order ahead, pay with Novac, collect with a code or get it delivered.",
   applicationName: "Nosh",
 };
 

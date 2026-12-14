@@ -7,12 +7,17 @@ import type {
 } from "@/lib/novac";
 import { getDb } from "@/lib/db";
 import { hashPin } from "@/lib/auth";
-import { newPickupCode, newOrderReference, randomToken } from "@/lib/ids";
+import {
+  newDeliveryCode,
+  newPickupCode,
+  newOrderReference,
+  randomToken,
+} from "@/lib/ids";
 import { nairaToKobo } from "@/lib/money";
 
 export async function resetDb(): Promise<void> {
   await getDb().$executeRawUnsafe(
-    `TRUNCATE TABLE "Rating", "Notification", "PaymentEvent", "Refund", "Payment", "Order", "Payout", "MenuItemModifier", "MenuItem", "StudentSession", "StudentSavedSpot", "Student", "VendorSession", "VendorStaffVendor", "VendorStaff", "Vendor", "WebhookEvent", "NovacLog", "Setting" RESTART IDENTITY CASCADE`
+    `TRUNCATE TABLE "Rating", "Notification", "PaymentEvent", "Refund", "Payment", "RiderSession", "RiderPayout", "Order", "Rider", "DeliveryZone", "Payout", "MenuItemModifier", "MenuItem", "StudentSession", "StudentSavedSpot", "Student", "VendorSession", "VendorStaffVendor", "VendorStaff", "Vendor", "WebhookEvent", "NovacLog", "Setting" RESTART IDENTITY CASCADE`
   );
 }
 
@@ -53,7 +58,11 @@ export async function createTestOrder(input: {
     | "PAID"
     | "ACCEPTED"
     | "READY"
+    | "ASSIGNED"
+    | "PICKED_UP"
+    | "DELIVERED"
     | "COLLECTED"
+    | "EXPIRED"
     | "REJECTED"
     | "REFUNDED"
     | "PAYMENT_FAILED"
@@ -72,15 +81,28 @@ export async function createTestOrder(input: {
   customerName?: string;
   customerPhone?: string;
   studentId?: string | null;
+  fulfilment?: "PICKUP" | "DELIVERY";
+  deliveryZoneName?: string | null;
+  deliveryFeeKobo?: number;
+  deliveryLandmark?: string | null;
+  deliveryCode?: string | null;
+  riderId?: string | null;
 }) {
   const db = getDb();
   const status = input.status ?? "AWAITING_PAYMENT";
+  const paidStatuses = [
+    "PAID",
+    "ACCEPTED",
+    "READY",
+    "ASSIGNED",
+    "PICKED_UP",
+    "DELIVERED",
+    "COLLECTED",
+    "EXPIRED",
+  ];
   const paymentStatus =
     input.paymentStatus ??
-    (status === "PAID" ||
-    status === "ACCEPTED" ||
-    status === "READY" ||
-    status === "COLLECTED"
+    (paidStatuses.includes(status)
       ? "SUCCESSFUL"
       : status === "REFUNDED"
         ? "REFUNDED"
@@ -91,10 +113,13 @@ export async function createTestOrder(input: {
             : "INITIATED");
   const paidAt =
     input.paidAt === undefined
-      ? ["PAID", "ACCEPTED", "READY", "COLLECTED", "REFUNDED"].includes(status)
+      ? [...paidStatuses, "REFUNDED"].includes(status)
         ? new Date()
         : null
       : input.paidAt;
+  const deliveryFeeKobo =
+    input.fulfilment === "DELIVERY" ? input.deliveryFeeKobo ?? 30_000 : 0;
+  const totalKobo = 250_000 + deliveryFeeKobo;
   const reference = newOrderReference("TEST");
 
   if (input.payoutId) {
@@ -141,15 +166,55 @@ export async function createTestOrder(input: {
       ],
       subtotalKobo: 245_000,
       platformFeeKobo: 5_000,
-      totalKobo: 250_000,
+      totalKobo,
       pickupCode: newPickupCode(),
       pickupSlot: "ASAP",
       status,
+      fulfilment: input.fulfilment ?? "PICKUP",
+      deliveryZoneName:
+        input.fulfilment === "DELIVERY"
+          ? input.deliveryZoneName ?? "Moremi Hall"
+          : null,
+      deliveryFeeKobo,
+      deliveryLandmark:
+        input.fulfilment === "DELIVERY"
+          ? input.deliveryLandmark ?? "Block C, Room 12"
+          : null,
+      deliveryCode:
+        input.fulfilment === "DELIVERY"
+          ? input.deliveryCode ?? newDeliveryCode()
+          : null,
+      riderId: input.riderId ?? null,
       paidAt,
-      acceptedAt: ["ACCEPTED", "READY", "COLLECTED"].includes(status)
+      acceptedAt: [
+        "ACCEPTED",
+        "READY",
+        "ASSIGNED",
+        "PICKED_UP",
+        "DELIVERED",
+        "COLLECTED",
+        "EXPIRED",
+      ].includes(status)
         ? new Date()
         : null,
-      readyAt: ["READY", "COLLECTED"].includes(status) ? new Date() : null,
+      readyAt: [
+        "READY",
+        "ASSIGNED",
+        "PICKED_UP",
+        "DELIVERED",
+        "COLLECTED",
+        "EXPIRED",
+      ].includes(status)
+        ? new Date()
+        : null,
+      assignedAt: ["ASSIGNED", "PICKED_UP", "DELIVERED"].includes(status)
+        ? new Date()
+        : null,
+      pickedUpAt: ["PICKED_UP", "DELIVERED"].includes(status)
+        ? new Date()
+        : null,
+      deliveredAt: status === "DELIVERED" ? new Date() : null,
+      expiredAt: status === "EXPIRED" ? new Date() : null,
       collectedAt: status === "COLLECTED" ? new Date() : null,
       rejectedAt: status === "REJECTED" ? new Date() : null,
       refundedAt: status === "REFUNDED" ? new Date() : null,
@@ -164,7 +229,7 @@ export async function createTestOrder(input: {
       reference,
       fullName: "Ada Obi",
       email: "ada@example.com",
-      amountKobo: 250_000,
+      amountKobo: totalKobo,
       currency: "NGN",
       status: paymentStatus,
       verifiedAt: paymentStatus === "SUCCESSFUL" || paymentStatus === "REFUNDED" ? new Date() : null,
@@ -190,6 +255,41 @@ export async function createTestOrder(input: {
   }
 
   return { order, payment };
+}
+
+export async function createTestRider(overrides: {
+  name?: string;
+  phone?: string;
+  approved?: boolean;
+  withBank?: boolean;
+} = {}) {
+  return getDb().rider.create({
+    data: {
+      name: overrides.name ?? "Test Rider",
+      phone: overrides.phone ?? `0803${Math.floor(Math.random() * 10_000_000).toString().padStart(7, "0")}`,
+      pinHash: hashPin("123456"),
+      approved: overrides.approved ?? true,
+      bankCode: overrides.withBank === false ? null : "058",
+      accountNumber: overrides.withBank === false ? null : "0123456789",
+      accountName: overrides.withBank === false ? null : "TEST RIDER",
+    },
+  });
+}
+
+export async function createTestZone(input: {
+  vendorId?: string | null;
+  name?: string;
+  feeKobo?: number;
+  active?: boolean;
+} = {}) {
+  return getDb().deliveryZone.create({
+    data: {
+      vendorId: input.vendorId ?? null,
+      name: input.name ?? `Zone ${randomToken(3)}`,
+      feeKobo: input.feeKobo ?? 30_000,
+      active: input.active ?? true,
+    },
+  });
 }
 
 export function makeVerify(overrides: Partial<VerifyResult> = {}): VerifyResult {
@@ -288,6 +388,7 @@ export function fakeGateway(
     verifyAccount: async () => makeAccountResult(),
     initiateTransfer: async () => makeTransferResult(),
     refund: async () => makeRefundResult(),
+    partialRefund: async () => makeRefundResult({ amountKobo: 30_000 }),
     getRefundStatus: async () =>
       makeRefundResult({ status: "PENDING", refundReference: "NR-TEST-PENDING" }),
   };

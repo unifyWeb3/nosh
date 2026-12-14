@@ -38,6 +38,19 @@ export interface OrderView {
   customer: { name: string; phone: string; email: string };
   pickupSlot: string;
   pickupCode: string;
+  fulfilment: "PICKUP" | "DELIVERY";
+  deliveryZoneName: string | null;
+  deliveryFeeKobo: number;
+  deliveryFeeRefundedKobo: number;
+  deliveryLandmark: string | null;
+  deliveryCode: string | null;
+  deliveryKeepWaitingUntil: string | null;
+  deliveryOffer: {
+    available: boolean;
+    minutesWaiting: number | null;
+    waitUntil: string | null;
+  };
+  rider: { id: string; name: string; phone: string | null } | null;
   subtotalKobo: number;
   platformFeeKobo: number;
   totalKobo: number;
@@ -46,6 +59,10 @@ export interface OrderView {
   paidAt: string | null;
   acceptedAt: string | null;
   readyAt: string | null;
+  assignedAt: string | null;
+  pickedUpAt: string | null;
+  deliveredAt: string | null;
+  deliveryFailedAt: string | null;
   collectedAt: string | null;
   rejectedAt: string | null;
   refundedAt: string | null;
@@ -83,6 +100,7 @@ export interface TimelineEntry {
 
 const FINAL = new Set([
   "COLLECTED",
+  "DELIVERED",
   "EXPIRED",
   "REFUNDED",
   "PAYMENT_FAILED",
@@ -109,9 +127,27 @@ const STATUS_COPY: Record<
     blurb: "The kitchen is cooking. Head over when it is ready.",
   },
   READY: {
-    label: "Ready for pickup",
+    label: "Ready",
     tone: "border-forest/30 bg-forest text-paper",
-    blurb: "Show your pickup code at the counter. It works once.",
+    blurb:
+      "The kitchen has finished your order. If it is pickup, show your code at the counter. If it is delivery, we are matching a rider now.",
+  },
+  ASSIGNED: {
+    label: "Rider assigned",
+    tone: "border-leaf/35 bg-leaf/10 text-forest",
+    blurb:
+      "A Nosh rider is picking up your food. Your delivery code stays on this page; give it to the rider when the food arrives.",
+  },
+  PICKED_UP: {
+    label: "Rider on the way",
+    tone: "border-forest/30 bg-forest text-paper",
+    blurb:
+      "Your food is on the move. Give the rider the 4-digit delivery code when they reach you.",
+  },
+  DELIVERED: {
+    label: "Delivered",
+    tone: "border-ink/15 bg-ink/5 text-ink/60",
+    blurb: "Enjoy. This order is closed, and the kitchen would love a rating.",
   },
   COLLECTED: {
     label: "Collected",
@@ -182,6 +218,8 @@ export function OrderTracker({
   const [ratingComment, setRatingComment] = useState("");
   const [ratingError, setRatingError] = useState<string | null>(null);
   const [ratingSubmitting, setRatingSubmitting] = useState(false);
+  const [choiceSubmitting, setChoiceSubmitting] = useState(false);
+  const [choiceError, setChoiceError] = useState<string | null>(null);
   const [clock, setClock] = useState(() => Date.now());
   const inFlight = useRef(false);
 
@@ -234,6 +272,7 @@ export function OrderTracker({
     blurb: "",
   };
   const paid = Boolean(order.paidAt);
+  const delivery = order.fulfilment === "DELIVERY";
   const updateMessage = buildOrderUpdateMessage(
     {
       reference: order.reference,
@@ -243,10 +282,44 @@ export function OrderTracker({
       pickupCode: order.pickupCode,
       pickupSlot: order.pickupSlot,
       totalKobo: order.totalKobo,
+      fulfilment: order.fulfilment,
+      deliveryZoneName: order.deliveryZoneName,
+      deliveryCode: order.deliveryCode,
+      riderName: order.rider?.name ?? null,
       items: order.items,
     },
     appOrigin
   );
+
+  async function chooseDelivery(
+    choice: "PICKUP" | "WAIT"
+  ): Promise<void> {
+    if (choiceSubmitting) return;
+    setChoiceSubmitting(true);
+    setChoiceError(null);
+    try {
+      const response = await fetch(
+        `/api/orders/${encodeURIComponent(order.reference)}/delivery-choice`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ choice }),
+        }
+      );
+      const data = (await response.json().catch(() => ({}))) as {
+        error?: string;
+      };
+      if (!response.ok) {
+        setChoiceError(data.error ?? "Could not update this order. Try again.");
+        return;
+      }
+      await refresh();
+    } catch {
+      setChoiceError("Network error. Try again.");
+    } finally {
+      setChoiceSubmitting(false);
+    }
+  }
 
   return (
     <div className="grid gap-8 lg:grid-cols-[1.35fr_1fr] lg:items-start">
@@ -259,15 +332,100 @@ export function OrderTracker({
                 {order.vendor.name}
               </h1>
               <p className="mt-1 text-sm text-ink/50">
-                {order.vendor.location} · {pickupLabel(order.pickupSlot, order.vendor.prepMinutes)}
+                {order.vendor.location} ·{" "}
+                {delivery
+                  ? `Delivery to ${order.deliveryZoneName ?? "your zone"}`
+                  : pickupLabel(order.pickupSlot, order.vendor.prepMinutes)}
               </p>
             </div>
             <span className={`pill ${status.tone}`}>{status.label}</span>
           </div>
 
           <p className="mt-5 max-w-xl text-sm leading-6 text-ink/60">
-            {status.blurb}
+            {delivery && order.status === "READY"
+              ? "The kitchen has finished your order and it is packed. We are matching a rider. If nobody takes it within 15 minutes, you can switch to pickup and get the delivery fee back."
+              : status.blurb}
           </p>
+
+          {delivery && order.rider ? (
+            <div className="mt-5 rounded-2xl border border-leaf/30 bg-leaf/10 p-4">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-forest/60">
+                    Your rider
+                  </p>
+                  <p className="mt-1 text-sm font-semibold text-forest">
+                    {order.rider.name}
+                  </p>
+                  <p className="mt-0.5 text-xs text-ink/55">
+                    {order.status === "ASSIGNED"
+                      ? "Picking up your food from the kitchen."
+                      : order.status === "PICKED_UP"
+                        ? "On the way to you."
+                        : order.deliveredAt
+                          ? "This delivery is complete."
+                          : "Assigned to your order."}
+                  </p>
+                </div>
+                {order.rider.phone ? (
+                  <a
+                    href={`tel:${order.rider.phone}`}
+                    className="btn-ghost btn-small no-underline"
+                  >
+                    Call rider
+                  </a>
+                ) : null}
+              </div>
+            </div>
+          ) : null}
+
+          {delivery && order.status === "READY" ? (
+            <div className="mt-4 rounded-2xl border border-gold/35 bg-gold/10 p-4">
+              <p className="text-sm font-semibold text-[#7c5c1d]">
+                {order.deliveryOffer.available
+                  ? "No rider yet. Choose what to do."
+                  : order.deliveryKeepWaitingUntil &&
+                      new Date(order.deliveryKeepWaitingUntil).getTime() > clock
+                    ? "You chose to keep waiting. We will check again shortly."
+                    : "Matching a rider"}
+              </p>
+              {order.deliveryOffer.available ? (
+                <>
+                  <p className="mt-1 text-xs leading-5 text-ink/60">
+                    Your food is packed and ready. Switch to pickup and we
+                    refund only the delivery fee, or give riders another 15
+                    minutes.
+                  </p>
+                  <div className="mt-3 flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      className="btn-primary btn-small"
+                      disabled={choiceSubmitting}
+                      onClick={() => void chooseDelivery("PICKUP")}
+                    >
+                      Switch to pickup, refund {formatNaira(order.deliveryFeeKobo)}
+                    </button>
+                    <button
+                      type="button"
+                      className="btn-ghost btn-small"
+                      disabled={choiceSubmitting}
+                      onClick={() => void chooseDelivery("WAIT")}
+                    >
+                      Keep waiting 15 minutes
+                    </button>
+                  </div>
+                </>
+              ) : (
+                <p className="mt-1 text-xs leading-5 text-ink/60">
+                  You will get a choice if no rider takes it within 15 minutes
+                  of the food being ready.
+                </p>
+              )}
+              {choiceError ? (
+                <p className="mt-2 text-xs text-clay">{choiceError}</p>
+              ) : null}
+            </div>
+          ) : null}
 
           {!studentSignedIn && paid ? (
             <div className="mt-5 rounded-2xl border border-forest/20 bg-forest/5 p-4">
@@ -308,7 +466,7 @@ export function OrderTracker({
             </a>
           ) : null}
 
-          {order.status === "READY" && order.readyAt
+          {order.fulfilment === "PICKUP" && order.status === "READY" && order.readyAt
             ? (() => {
                 const window_ = collectionWindow(order.readyAt, clock);
                 const warmMinutes = Math.ceil(window_.warmRemainingMs / 60_000);
@@ -342,17 +500,22 @@ export function OrderTracker({
           <div className="mt-7 grid gap-4 sm:grid-cols-[1fr_auto] sm:items-center">
             <div className="rounded-2xl border border-dashed border-ink/20 bg-paper/60 px-5 py-4">
               <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-ink/45">
-                Pickup code
+                {delivery ? "Delivery code" : "Pickup code"}
               </p>
               {paid ? (
                 <p className="mt-1 font-mono text-4xl font-bold tracking-[0.24em] text-clay">
-                  {order.pickupCode}
+                  {delivery ? order.deliveryCode ?? "----" : order.pickupCode}
                 </p>
               ) : (
                 <p className="mt-2 text-sm text-ink/40">
                   Released after Novac Verify confirms payment.
                 </p>
               )}
+              <p className="mt-1 text-[11px] leading-4 text-ink/40">
+                {delivery
+                  ? "Give this 4-digit code to the rider when your food arrives."
+                  : "Show this at the counter. It works once."}
+              </p>
             </div>
             <div className="text-xs leading-5 text-ink/45 sm:text-right">
               <p>Placed {formatDateTimeLagos(order.createdAt)}</p>
@@ -478,15 +641,34 @@ export function OrderTracker({
                 {formatNaira(order.platformFeeKobo)}
               </dd>
             </div>
+            {order.deliveryFeeKobo > 0 ? (
+              <div className="flex justify-between text-ink/60">
+                <dt>
+                  Delivery fee
+                  {order.deliveryFeeRefundedKobo > 0 ? " (refunded)" : ""}
+                </dt>
+                <dd className="font-mono text-xs">
+                  {formatNaira(order.deliveryFeeKobo)}
+                </dd>
+              </div>
+            ) : null}
             <div className="flex justify-between font-semibold text-forest">
               <dt>Paid</dt>
               <dd className="font-mono text-sm">{formatNaira(order.totalKobo)}</dd>
             </div>
           </dl>
-          {order.collectorName ? (
+          {!delivery && order.collectorName ? (
             <p className="mt-4 rounded-lg border-l-4 border-leaf/50 bg-leaf/10 px-3 py-2 text-xs leading-5 text-ink/65">
               <span className="font-semibold text-ink/80">Collected by:</span>{" "}
               {order.collectorName}. Share the pickup code with them.
+            </p>
+          ) : null}
+          {delivery ? (
+            <p className="mt-4 rounded-lg border-l-4 border-leaf/50 bg-leaf/10 px-3 py-2 text-xs leading-5 text-ink/65">
+              <span className="font-semibold text-ink/80">Deliver to:</span>{" "}
+              {[order.deliveryZoneName, order.deliveryLandmark]
+                .filter(Boolean)
+                .join(" · ")}
             </p>
           ) : null}
           {order.specialInstructions ? (
@@ -500,7 +682,7 @@ export function OrderTracker({
           </p>
         </div>
 
-        {order.status === "COLLECTED" ? (
+        {order.status === "COLLECTED" || order.status === "DELIVERED" ? (
           <div className="card p-5">
             <p className="eyebrow">How was it?</p>
             {order.rating ? (

@@ -9,6 +9,7 @@ import type {
   RefundStatus,
   Vendor,
 } from "@prisma/client";
+import { deliveryPickupOffer } from "@/lib/order-policy";
 
 export interface OrderItemView {
   menuItemId: string;
@@ -37,6 +38,19 @@ export interface PublicOrderView {
   customer: { name: string; phone: string; email: string };
   pickupSlot: string;
   pickupCode: string;
+  fulfilment: "PICKUP" | "DELIVERY";
+  deliveryZoneName: string | null;
+  deliveryFeeKobo: number;
+  deliveryFeeRefundedKobo: number;
+  deliveryLandmark: string | null;
+  deliveryCode: string | null;
+  deliveryKeepWaitingUntil: string | null;
+  deliveryOffer: {
+    available: boolean;
+    minutesWaiting: number | null;
+    waitUntil: string | null;
+  };
+  rider: { id: string; name: string; phone: string | null } | null;
   subtotalKobo: number;
   platformFeeKobo: number;
   totalKobo: number;
@@ -45,6 +59,10 @@ export interface PublicOrderView {
   paidAt: string | null;
   acceptedAt: string | null;
   readyAt: string | null;
+  assignedAt: string | null;
+  pickedUpAt: string | null;
+  deliveredAt: string | null;
+  deliveryFailedAt: string | null;
   collectedAt: string | null;
   rejectedAt: string | null;
   refundedAt: string | null;
@@ -79,6 +97,7 @@ type OrderWithRelations = Order & {
     | (Payment & { events: PaymentEvent[]; refunds: Refund[] })
     | null;
   rating?: { stars: number; comment: string | null; createdAt: Date } | null;
+  rider?: { id: string; name: string; phone: string } | null;
 };
 
 export function toOrderItems(itemsJson: Prisma.JsonValue): OrderItemView[] {
@@ -140,6 +159,24 @@ export function serializeOrder(order: OrderWithRelations): PublicOrderView {
     },
     pickupSlot: order.pickupSlot,
     pickupCode: order.pickupCode,
+    fulfilment: order.fulfilment,
+    deliveryZoneName: order.deliveryZoneName,
+    deliveryFeeKobo: order.deliveryFeeKobo,
+    deliveryFeeRefundedKobo: order.deliveryFeeRefundedKobo,
+    deliveryLandmark: order.deliveryLandmark,
+    deliveryCode: order.deliveryCode,
+    deliveryKeepWaitingUntil:
+      order.deliveryKeepWaitingUntil?.toISOString() ?? null,
+    deliveryOffer: deliveryPickupOffer(order),
+    rider:
+      order.fulfilment === "DELIVERY" && order.rider
+        ? {
+            id: order.rider.id,
+            name: order.rider.name,
+            phone:
+              order.status === "DELIVERED" ? null : order.rider.phone ?? null,
+          }
+        : null,
     subtotalKobo: order.subtotalKobo,
     platformFeeKobo: order.platformFeeKobo,
     totalKobo: order.totalKobo,
@@ -148,6 +185,10 @@ export function serializeOrder(order: OrderWithRelations): PublicOrderView {
     paidAt: order.paidAt?.toISOString() ?? null,
     acceptedAt: order.acceptedAt?.toISOString() ?? null,
     readyAt: order.readyAt?.toISOString() ?? null,
+    assignedAt: order.assignedAt?.toISOString() ?? null,
+    pickedUpAt: order.pickedUpAt?.toISOString() ?? null,
+    deliveredAt: order.deliveredAt?.toISOString() ?? null,
+    deliveryFailedAt: order.deliveryFailedAt?.toISOString() ?? null,
     collectedAt: order.collectedAt?.toISOString() ?? null,
     rejectedAt: order.rejectedAt?.toISOString() ?? null,
     refundedAt: order.refundedAt?.toISOString() ?? null,
@@ -229,7 +270,10 @@ export function orderTimeline(order: PublicOrderView): Array<{
     },
     {
       key: "ready",
-      label: "Ready for pickup",
+      label:
+        order.fulfilment === "DELIVERY"
+          ? "Food ready for the rider"
+          : "Ready for pickup",
       at: order.readyAt,
       state: order.readyAt
         ? ("done" as const)
@@ -237,7 +281,41 @@ export function orderTimeline(order: PublicOrderView): Array<{
           ? ("active" as const)
           : ("pending" as const),
     },
-    {
+  ];
+
+  if (order.fulfilment === "DELIVERY") {
+    entries.push({
+      key: "rider-assigned",
+      label: order.rider ? `Rider assigned: ${order.rider.name}` : "Waiting for a rider",
+      at: order.assignedAt,
+      state: order.assignedAt
+        ? ("done" as const)
+        : order.status === "READY"
+          ? ("active" as const)
+          : ("pending" as const),
+    });
+    entries.push({
+      key: "picked-up",
+      label: "Picked up from the kitchen",
+      at: order.pickedUpAt,
+      state: order.pickedUpAt
+        ? ("done" as const)
+        : order.status === "ASSIGNED"
+          ? ("active" as const)
+          : ("pending" as const),
+    });
+    entries.push({
+      key: "delivered",
+      label: "Delivered",
+      at: order.deliveredAt,
+      state: order.deliveredAt
+        ? ("done" as const)
+        : order.status === "PICKED_UP"
+          ? ("active" as const)
+          : ("pending" as const),
+    });
+  } else {
+    entries.push({
       key: "collected",
       label: "Collected",
       at: order.collectedAt,
@@ -246,8 +324,8 @@ export function orderTimeline(order: PublicOrderView): Array<{
         : order.status === "READY"
           ? ("active" as const)
           : ("pending" as const),
-    },
-  ];
+    });
+  }
 
   if (order.rejectedAt) {
     entries.push({
@@ -266,6 +344,16 @@ export function orderTimeline(order: PublicOrderView): Array<{
       at: order.expiredAt,
       state: "failed" as const,
       note: "Not refunded: the food was prepared",
+    });
+  }
+
+  if (order.deliveryFailedAt) {
+    entries.push({
+      key: "delivery-failed",
+      label: "Delivery could not be completed",
+      at: order.deliveryFailedAt,
+      state: "failed" as const,
+      note: "The order was refunded in full",
     });
   }
 

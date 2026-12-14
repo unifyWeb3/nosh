@@ -16,6 +16,7 @@ export async function expireUncollectedOrders(
   const candidates = await db.order.findMany({
     where: {
       status: "READY",
+      fulfilment: "PICKUP",
       readyAt: { not: null },
       ...(options.vendorId ? { vendorId: options.vendorId } : {}),
     },
@@ -46,9 +47,16 @@ export async function expireOrderIfUncollected(
 ): Promise<boolean> {
   const order = await getDb().order.findUnique({
     where: { id: orderId },
-    select: { status: true, readyAt: true, vendorId: true },
+    select: { status: true, fulfilment: true, readyAt: true, vendorId: true },
   });
-  if (!order || order.status !== "READY" || !order.readyAt) return false;
+  if (
+    !order ||
+    order.status !== "READY" ||
+    order.fulfilment !== "PICKUP" ||
+    !order.readyAt
+  ) {
+    return false;
+  }
   if (readyExpiresAt(order.readyAt).getTime() > now.getTime()) return false;
   const expired = await expireUncollectedOrders({ now, vendorId: order.vendorId });
   return expired.length > 0;

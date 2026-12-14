@@ -16,10 +16,17 @@ import {
   STUDENT_SESSION_TTL_MS,
   type ActiveStudentSession,
 } from "@/lib/student-auth";
+import {
+  deleteRiderSessionByToken,
+  resolveRiderSession,
+  RIDER_SESSION_TTL_MS,
+  type ActiveRiderSession,
+} from "@/lib/rider-auth";
 
 export const ADMIN_COOKIE = "nosh_admin";
 export const VENDOR_COOKIE = "nosh_vendor";
 export const STUDENT_COOKIE = "nosh_student";
+export const RIDER_COOKIE = "nosh_rider";
 const SESSION_TTL_SECONDS = 60 * 60 * 12;
 
 function cookieOptions(maxAgeSeconds = SESSION_TTL_SECONDS) {
@@ -47,6 +54,20 @@ export async function setStudentSession(token: string): Promise<void> {
     token,
     cookieOptions(Math.floor(STUDENT_SESSION_TTL_MS / 1000))
   );
+}
+
+export async function setRiderSession(token: string): Promise<void> {
+  (await cookies()).set(
+    RIDER_COOKIE,
+    token,
+    cookieOptions(Math.floor(RIDER_SESSION_TTL_MS / 1000))
+  );
+}
+
+export async function clearRiderSession(): Promise<void> {
+  const token = (await cookies()).get(RIDER_COOKIE)?.value;
+  await deleteRiderSessionByToken(token).catch(() => undefined);
+  (await cookies()).delete(RIDER_COOKIE);
 }
 
 export async function clearStudentSession(): Promise<void> {
@@ -79,6 +100,19 @@ export async function vendorSession(): Promise<ActiveVendorSession | null> {
 export async function studentSession(): Promise<ActiveStudentSession | null> {
   const token = (await cookies()).get(STUDENT_COOKIE)?.value;
   return resolveStudentSession(token);
+}
+
+export async function riderSession(): Promise<ActiveRiderSession | null> {
+  const token = (await cookies()).get(RIDER_COOKIE)?.value;
+  return resolveRiderSession(token);
+}
+
+export async function requireRiderApi(): Promise<ActiveRiderSession> {
+  const session = await riderSession();
+  if (!session) {
+    throw new ApiError(401, "Rider login required.", "UNAUTHORIZED");
+  }
+  return session;
 }
 
 export async function requireStudentApi(): Promise<ActiveStudentSession> {

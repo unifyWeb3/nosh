@@ -47,6 +47,64 @@ export function formatCountdown(remainingMs: number): string {
   return `${minutes}:${String(seconds).padStart(2, "0")}`;
 }
 
+/**
+ * Delivery waits for a rider after READY. Once this passes the student can
+ * switch to pickup with the delivery fee refunded, or snooze for another
+ * window.
+ */
+export const DELIVERY_OFFER_AFTER_MS = 15 * 60 * 1000;
+export const DELIVERY_KEEP_WAITING_MS = 15 * 60 * 1000;
+
+export interface DeliveryPickupOffer {
+  available: boolean;
+  minutesWaiting: number | null;
+  waitUntil: string | null;
+}
+
+export function deliveryPickupOffer(
+  order: {
+    fulfilment: string;
+    status: string;
+    riderId: string | null;
+    readyAt: Date | string | null;
+    deliveryKeepWaitingUntil: Date | string | null;
+  },
+  now: Date = new Date()
+): DeliveryPickupOffer {
+  const readyAt = order.readyAt
+    ? typeof order.readyAt === "string"
+      ? new Date(order.readyAt)
+      : order.readyAt
+    : null;
+  const waitUntil = order.deliveryKeepWaitingUntil
+    ? typeof order.deliveryKeepWaitingUntil === "string"
+      ? new Date(order.deliveryKeepWaitingUntil)
+      : order.deliveryKeepWaitingUntil
+    : null;
+  if (
+    order.fulfilment !== "DELIVERY" ||
+    order.status !== "READY" ||
+    order.riderId ||
+    !readyAt
+  ) {
+    return {
+      available: false,
+      minutesWaiting: readyAt
+        ? Math.max(0, Math.floor((now.getTime() - readyAt.getTime()) / 60_000))
+        : null,
+      waitUntil: waitUntil?.toISOString() ?? null,
+    };
+  }
+  const waitedMs = now.getTime() - readyAt.getTime();
+  const minutesWaiting = Math.max(0, Math.floor(waitedMs / 60_000));
+  const snoozed = waitUntil !== null && waitUntil.getTime() > now.getTime();
+  return {
+    available: waitedMs >= DELIVERY_OFFER_AFTER_MS && !snoozed,
+    minutesWaiting,
+    waitUntil: waitUntil?.toISOString() ?? null,
+  };
+}
+
 /** Food is kept warm for about this long after the kitchen marks it ready. */
 export const READY_WARM_MS = 30 * 60 * 1000;
 /** A ready order nobody collects expires after this long, or at 11:58 PM Lagos. */

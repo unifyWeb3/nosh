@@ -7,7 +7,9 @@ export type NotificationEventName =
   | "REJECTED"
   | "REFUNDED"
   | "PAYMENT_FAILED"
-  | "EXPIRED";
+  | "EXPIRED"
+  | "PICKED_UP"
+  | "DELIVERED";
 
 export interface NotificationSnapshotItem {
   name: string;
@@ -29,6 +31,12 @@ export interface NotificationOrderSnapshot {
   prepMinutes?: number;
   specialInstructions?: string | null;
   collectorName?: string | null;
+  fulfilment?: "PICKUP" | "DELIVERY";
+  deliveryZoneName?: string | null;
+  deliveryLandmark?: string | null;
+  deliveryFeeKobo?: number;
+  deliveryCode?: string | null;
+  riderName?: string | null;
   items: NotificationSnapshotItem[];
   rejectionReason?: string | null;
 }
@@ -47,6 +55,8 @@ const EVENT_LABELS: Record<string, string> = {
   REFUNDED: "refunded",
   PAYMENT_FAILED: "payment was not confirmed",
   EXPIRED: "closed because it was not collected in time",
+  PICKED_UP: "on the way with your rider",
+  DELIVERED: "delivered",
 };
 
 function firstName(name: string): string {
@@ -113,6 +123,13 @@ function eventCopy(
     options.reason?.trim() || order.rejectionReason?.trim() || null;
   const name = firstName(order.customerName);
   const pickup = pickupLabel(order.pickupSlot, order.prepMinutes);
+  const delivery = order.fulfilment === "DELIVERY";
+  const dropOff = [
+    order.deliveryZoneName,
+    order.deliveryLandmark,
+  ]
+    .filter(Boolean)
+    .join(" · ");
 
   switch (event) {
     case "PAID":
@@ -120,7 +137,7 @@ function eventCopy(
         subject: `Payment confirmed · ${order.vendorName}`,
         eyebrow: "Payment confirmed",
         headline: `${order.vendorName} has your order`,
-        body: `${name}, Novac has confirmed your payment. The kitchen now has 10 minutes to accept, if it doesn't, you'll be refunded in full automatically. We'll email you the moment it accepts.`,
+        body: `${name}, Novac has confirmed your payment. The kitchen now has 10 minutes to accept, if it doesn't, you'll be refunded in full automatically. We'll email you the moment it accepts.${delivery ? " Once it is ready, a Nosh rider will bring it to you." : ""}`,
         cta: "Track your order",
       };
     case "ACCEPTED":
@@ -128,16 +145,43 @@ function eventCopy(
         subject: `Accepted · ${order.vendorName} is preparing your order`,
         eyebrow: "Kitchen accepted",
         headline: "Your food is being prepared",
-        body: `${order.vendorName} accepted your order. ${pickup}. We'll email you as soon as it's ready for pickup.`,
+        body: delivery
+          ? `${order.vendorName} accepted your order. ${pickup}. Once the food is ready we'll match a rider and email you the delivery code to give at the door.`
+          : `${order.vendorName} accepted your order. ${pickup}. We'll email you as soon as it's ready for pickup.`,
         cta: "Track your order",
       };
     case "READY":
+      if (delivery) {
+        return {
+          subject: `Ready for a rider · ${order.vendorName}`,
+          eyebrow: "Food is ready",
+          headline: "Your food is packed and waiting for a rider",
+          body: `The kitchen has finished your order${dropOff ? ` for ${dropOff}` : ""}. We're matching a nearby Nosh rider now. If no rider takes it within 15 minutes, your order page will offer to switch to pickup with the delivery fee back, or you can keep waiting.`,
+          cta: "Track the rider",
+        };
+      }
       return {
         subject: `Ready for pickup · ${order.vendorName}`,
         eyebrow: "Ready for pickup",
         headline: "Your order is ready",
         body: `Head to ${order.vendorName} and show your pickup code at the counter. It works once, please try to collect within 30 minutes so your food stays warm.`,
         cta: "View pickup code",
+      };
+    case "PICKED_UP":
+      return {
+        subject: `Rider on the way · ${order.vendorName}`,
+        eyebrow: "Rider on the way",
+        headline: "Your food is on the move",
+        body: `${order.riderName ? `${order.riderName} has` : "Your rider has"} picked up your order${dropOff ? ` and is heading to ${dropOff}` : ""}. Give the rider the 4-digit delivery code below when the food reaches you.`,
+        cta: "View delivery code",
+      };
+    case "DELIVERED":
+      return {
+        subject: `Delivered · ${order.vendorName}`,
+        eyebrow: "Delivered",
+        headline: "Your order has arrived",
+        body: `${name}, your order from ${order.vendorName} was delivered${dropOff ? ` to ${dropOff}` : ""}. Enjoy, and rate the kitchen when you have a moment.`,
+        cta: "View order",
       };
     case "REJECTED":
       return {
@@ -193,18 +237,27 @@ export function buildNotificationCopy(
 ): NotificationCopy {
   const trackingUrl = `${options.appUrl.replace(/\/+$/, "")}/o/${order.reference}`;
   const copy = eventCopy(order, event, options);
-  const showCode =
-    event === "PAID" || event === "ACCEPTED" || event === "READY";
+  const delivery = order.fulfilment === "DELIVERY";
+  const showPickupCode =
+    !delivery && (event === "PAID" || event === "ACCEPTED" || event === "READY");
+  const showDeliveryCode = delivery && event === "PICKED_UP" && !!order.deliveryCode;
   const subtotalKobo =
     order.subtotalKobo ??
     order.items.reduce(
       (sum, item) => sum + (item.priceKobo ?? 0) * item.quantity,
       0
     );
+  const deliveryFeeKobo = delivery ? (order.deliveryFeeKobo ?? 0) : 0;
   const platformFeeKobo =
-    order.platformFeeKobo ?? Math.max(0, order.totalKobo - subtotalKobo);
+    order.platformFeeKobo ??
+    Math.max(0, order.totalKobo - subtotalKobo - deliveryFeeKobo);
   const instructions = order.specialInstructions?.trim() || null;
   const pickup = pickupLabel(order.pickupSlot, order.prepMinutes);
+  const fulfilmentLabel = delivery
+    ? `Delivery: ${[order.deliveryZoneName, order.deliveryLandmark]
+        .filter(Boolean)
+        .join(" · ")}`
+    : `Pickup: ${pickup}`;
 
   const textLines = [
     `Hi ${firstName(order.customerName)},`,
@@ -222,11 +275,14 @@ export function buildNotificationCopy(
       : ["Your items"]),
     `Subtotal: ${formatNaira(subtotalKobo)}`,
     `Platform fee: ${formatNaira(platformFeeKobo)}`,
+    ...(delivery ? [`Delivery fee: ${formatNaira(deliveryFeeKobo)}`] : []),
     `Total: ${formatNaira(order.totalKobo)}`,
     "",
-    `Pickup: ${pickup}`,
-    ...(showCode ? [`Pickup code: ${order.pickupCode}`] : []),
-    ...(order.collectorName ? [`Collected by: ${order.collectorName}`] : []),
+    fulfilmentLabel,
+    ...(showPickupCode ? [`Pickup code: ${order.pickupCode}`] : []),
+    ...(showDeliveryCode ? [`Delivery code: ${order.deliveryCode}`] : []),
+    ...(delivery && order.riderName ? [`Rider: ${order.riderName}`] : []),
+    ...(!delivery && order.collectorName ? [`Collected by: ${order.collectorName}`] : []),
     ...(instructions ? [`Your note to the kitchen: “${instructions}”`] : []),
     "",
     `${copy.cta}: ${trackingUrl}`,
@@ -263,14 +319,21 @@ export function buildNotificationCopy(
     })
     .join("");
 
-  const codeBlock = showCode
+  const codeBlock = showPickupCode
     ? `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:20px 0 4px">
         <tr><td style="background:#e7dfcd;border:1px dashed #c49b4a;border-radius:14px;padding:18px;text-align:center">
           <div style="font-size:11px;letter-spacing:2px;color:#7c6a35;font-weight:700">PICKUP CODE: SHOW AT THE COUNTER</div>
           <div style="font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:34px;font-weight:800;letter-spacing:8px;color:#123e31;margin-top:6px">${escapeHtml(order.pickupCode)}</div>
         </td></tr>
       </table>`
-    : "";
+    : showDeliveryCode
+      ? `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:20px 0 4px">
+        <tr><td style="background:#e7dfcd;border:1px dashed #c49b4a;border-radius:14px;padding:18px;text-align:center">
+          <div style="font-size:11px;letter-spacing:2px;color:#7c6a35;font-weight:700">DELIVERY CODE: GIVE TO THE RIDER</div>
+          <div style="font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:34px;font-weight:800;letter-spacing:8px;color:#123e31;margin-top:6px">${escapeHtml(order.deliveryCode!)}</div>
+        </td></tr>
+      </table>`
+      : "";
 
   const notesBlock = instructions
     ? `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:16px 0 0">
@@ -302,11 +365,13 @@ export function buildNotificationCopy(
             ${itemRows || `<tr><td style="padding:10px 0;color:#5b6b60">Your items</td></tr>`}
             <tr><td style="padding:12px 0 2px;color:#5b6b60;font-size:14px">Subtotal</td><td style="padding:12px 0 2px;text-align:right;font-size:14px;color:#18221d">${formatNaira(subtotalKobo)}</td></tr>
             <tr><td style="padding:2px 0;color:#5b6b60;font-size:14px">Platform fee</td><td style="padding:2px 0;text-align:right;font-size:14px;color:#18221d">${formatNaira(platformFeeKobo)}</td></tr>
+            ${delivery ? `<tr><td style="padding:2px 0;color:#5b6b60;font-size:14px">Delivery fee</td><td style="padding:2px 0;text-align:right;font-size:14px;color:#18221d">${formatNaira(deliveryFeeKobo)}</td></tr>` : ""}
             <tr><td style="padding:10px 0 0;color:#18221d;font-size:16px;font-weight:800">Total</td><td style="padding:10px 0 0;text-align:right;font-size:16px;font-weight:800;color:#123e31">${formatNaira(order.totalKobo)}</td></tr>
           </table>
 
-          <div style="margin-top:20px;font-size:14px;color:#3d4a41"><strong style="color:#18221d">Pickup:</strong> ${escapeHtml(pickup)}</div>
-          ${order.collectorName ? `<div style="margin-top:8px;font-size:14px;color:#3d4a41"><strong style="color:#18221d">Collected by:</strong> ${escapeHtml(order.collectorName)}</div>` : ""}
+          <div style="margin-top:20px;font-size:14px;color:#3d4a41"><strong style="color:#18221d">${delivery ? "Delivery" : "Pickup"}:</strong> ${escapeHtml(delivery ? [order.deliveryZoneName, order.deliveryLandmark].filter(Boolean).join(" · ") : pickup)}</div>
+          ${delivery && order.riderName ? `<div style="margin-top:8px;font-size:14px;color:#3d4a41"><strong style="color:#18221d">Rider:</strong> ${escapeHtml(order.riderName)}</div>` : ""}
+          ${!delivery && order.collectorName ? `<div style="margin-top:8px;font-size:14px;color:#3d4a41"><strong style="color:#18221d">Collected by:</strong> ${escapeHtml(order.collectorName)}</div>` : ""}
           ${codeBlock}
           ${notesBlock}
 
@@ -340,12 +405,17 @@ export function buildOrderUpdateMessage(
 ): string {
   const trackingUrl = `${appUrl.replace(/\/+$/, "")}/o/${order.reference}`;
   const label = EVENT_LABELS[order.status] ?? order.status.toLowerCase();
-  const showCode = ["PAID", "ACCEPTED", "READY"].includes(order.status);
+  const delivery = order.fulfilment === "DELIVERY";
+  const showPickupCode =
+    !delivery && ["PAID", "ACCEPTED", "READY"].includes(order.status);
+  const showDeliveryCode =
+    delivery && order.status === "PICKED_UP" && !!order.deliveryCode;
   return [
     `Hi ${firstName(order.customerName)}, your Nosh order from ${
       order.vendorName
     } (${order.reference}) is ${label}.`,
-    showCode ? `Pickup code: ${order.pickupCode}` : "",
+    showPickupCode ? `Pickup code: ${order.pickupCode}` : "",
+    showDeliveryCode ? `Delivery code: ${order.deliveryCode}` : "",
     `Track it: ${trackingUrl}`,
   ]
     .filter(Boolean)

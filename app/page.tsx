@@ -274,8 +274,8 @@ export default async function HomePage() {
             <p className="font-display text-3xl text-gold">01</p>
             <h3 className="mt-3 text-lg text-paper">Order and pay</h3>
             <p className="mt-2 text-sm leading-6 text-paper/65">
-              Build your tray, pick a pickup slot, and pay on Novac checkout.
-              Card, transfer or USSD.
+              Build your tray, choose pickup or a delivery zone, and pay on
+              Novac checkout. Card, transfer or USSD.
             </p>
           </div>
           <div>
@@ -288,10 +288,11 @@ export default async function HomePage() {
           </div>
           <div>
             <p className="font-display text-3xl text-gold">03</p>
-            <h3 className="mt-3 text-lg text-paper">Collect with a code</h3>
+            <h3 className="mt-3 text-lg text-paper">Collect or get it delivered</h3>
             <p className="mt-2 text-sm leading-6 text-paper/65">
-              When your tray is ready, show the six-character pickup code. One
-              code, one collection.
+              Pickup orders show a six-character code at the counter. Delivery
+              orders are matched to a rider, and the four-digit delivery code
+              confirms the handoff at your door.
             </p>
           </div>
         </div>

@@ -35,6 +35,18 @@ export function newPayoutReference(vendorSlug: string): string {
   return `PAYOUT-${slug}-${randomToken(8)}`.slice(0, 50);
 }
 
+export function newDeliveryCode(): string {
+  return crypto.randomInt(0, 10_000).toString().padStart(4, "0");
+}
+
+export function newRiderPayoutReference(riderName: string): string {
+  const slug = riderName
+    .toUpperCase()
+    .replace(/[^A-Z0-9]+/g, "")
+    .slice(0, 16);
+  return `RIDERPAYOUT-${slug}-${randomToken(8)}`.slice(0, 60);
+}
+
 export function newRefundReference(paymentReference: string): string {
   return `REF-${paymentReference}-${randomToken(6)}`.slice(0, 80);
 }

@@ -7,7 +7,12 @@ import { getPlatformFeeKobo } from "@/lib/settings";
 import { formatMinutesOfDay, kitchenAvailability } from "@/lib/order-policy";
 import { getVendorRatingStats } from "@/lib/ratings";
 import { studentSession } from "@/lib/session";
-import { getStudentOrderForReorder } from "@/lib/student-account";
+import {
+  getStudentOrderForReorder,
+  getStudentSpots,
+} from "@/lib/student-account";
+import { getFeatureDelivery } from "@/lib/env";
+import { getDeliveryZonesForVendor } from "@/lib/delivery";
 
 export const dynamic = "force-dynamic";
 
@@ -20,7 +25,7 @@ export async function generateMetadata(props: {
     return {
       title: vendor ? vendor.name : "Kitchen not found",
       description: vendor
-        ? `Pre-order from ${vendor.name} on Nosh and collect with a pickup code.`
+        ? `Pre-order from ${vendor.name} on Nosh for pickup or campus delivery.`
         : undefined,
     };
   } catch {
@@ -69,6 +74,19 @@ export default async function VendorPage(props: {
     console.error("[vendor-page] student session lookup failed", error);
     return null;
   });
+  const deliveryAvailable = getFeatureDelivery();
+  const deliveryZones = deliveryAvailable
+    ? await getDeliveryZonesForVendor(vendor.id).catch((error) => {
+        console.error("[vendor-page] delivery zones lookup failed", error);
+        return [];
+      })
+    : [];
+  const savedSpots = student
+    ? await getStudentSpots(student.student.id).catch((error) => {
+        console.error("[vendor-page] saved spots lookup failed", error);
+        return [];
+      })
+    : [];
 
   let reorder:
     | { reference: string; lines: Array<{ menuItemId: string; quantity: number; modifierIds: string[] }>; notice: string | null }
@@ -140,10 +158,15 @@ export default async function VendorPage(props: {
           </p>
         </div>
         <div className="rounded-2xl border border-ink/10 bg-white/60 px-4 py-3 text-xs leading-5 text-ink/55">
-          <p className="font-semibold text-ink/70">How pickup works</p>
+          <p className="font-semibold text-ink/70">
+            {deliveryAvailable && deliveryZones.length > 0
+              ? "Pickup or delivery"
+              : "How pickup works"}
+          </p>
           <p className="mt-1">
-            Order and pay now. The kitchen accepts it, then marks it ready. Show
-            your six-character code, it works once.
+            {deliveryAvailable && deliveryZones.length > 0
+              ? "Order and pay now. The kitchen accepts it, then marks it ready. Collect with your code, or have a Nosh rider bring it to your zone."
+              : "Order and pay now. The kitchen accepts it, then marks it ready. Show your six-character code, it works once."}
           </p>
         </div>
       </div>
@@ -180,6 +203,13 @@ export default async function VendorPage(props: {
           })),
         }))}
         platformFeeKobo={platformFeeKobo}
+        deliveryAvailable={deliveryAvailable && deliveryZones.length > 0}
+        deliveryZones={deliveryZones.map((zone) => ({
+          id: zone.id,
+          name: zone.name,
+          feeKobo: zone.feeKobo,
+        }))}
+        savedSpots={savedSpots}
         defaults={
           student
             ? {
