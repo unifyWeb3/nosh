@@ -100,6 +100,12 @@ interface Overview {
   platformFee: { kobo: number; label: string; source: string };
   webhooks: WebhookRow[];
   notifications: NotificationRow[];
+  emailHealth?: {
+    configured: boolean;
+    sandboxSender: boolean;
+    failedCount: number;
+    lastFailure: { error: string | null; at: string } | null;
+  };
 }
 
 interface Bank {
@@ -591,6 +597,42 @@ export function AdminConsole() {
                 Last 15 · newest first · SIMULATED means no provider key is configured yet
               </p>
             </div>
+            {data.emailHealth &&
+            (data.emailHealth.failedCount > 0 ||
+              data.emailHealth.sandboxSender ||
+              !data.emailHealth.configured) ? (
+              <div className="mt-3 rounded-xl border border-clay/30 bg-clay/5 p-4 text-xs leading-5 text-clay">
+                <p className="font-semibold">
+                  {data.emailHealth.failedCount > 0
+                    ? `${data.emailHealth.failedCount} email${
+                        data.emailHealth.failedCount === 1 ? "" : "s"
+                      } failed to send`
+                    : "Email is not reaching students yet"}
+                </p>
+                {data.emailHealth.sandboxSender ? (
+                  <p className="mt-1">
+                    The sender is Resend&apos;s test address, which only
+                    delivers to the Resend account owner. Verify a domain in
+                    Resend and set EMAIL_FROM (steps in the README). Order
+                    codes are always shown on each order page too.
+                  </p>
+                ) : null}
+                {!data.emailHealth.configured ? (
+                  <p className="mt-1">
+                    RESEND_API_KEY or EMAIL_FROM is missing, so emails are
+                    stored as SIMULATED.
+                  </p>
+                ) : null}
+                {data.emailHealth.lastFailure ? (
+                  <p className="mt-1 text-clay/80">
+                    Last failure {formatDateTimeLagos(data.emailHealth.lastFailure.at)}
+                    {data.emailHealth.lastFailure.error
+                      ? `: ${data.emailHealth.lastFailure.error}`
+                      : ""}
+                  </p>
+                ) : null}
+              </div>
+            ) : null}
             <div className="table-wrap mt-3 bg-white/60">
               <table className="data-table">
                 <thead>

@@ -245,9 +245,9 @@ console’s **Notification log** shows `SENT`, `FAILED` or `SIMULATED`.
 
 - **Email (first):** branded HTML ticket (summary table, money breakdown,
   pickup-code block, CTA) sent via [Resend](https://resend.com) when
-  `RESEND_API_KEY` and `NOTIFICATION_FROM_EMAIL` are set (free tier is enough
-  for launch; without a verified domain Resend’s test sender only delivers
-  to the account owner’s email). Until a provider is set, rows are stored as
+  `RESEND_API_KEY` and `EMAIL_FROM` are set (free tier is enough for launch;
+  without a verified domain Resend’s test sender only delivers to the account
+  owner’s email, see below). Until a provider is set, rows are stored as
   `SIMULATED` for audit.
 - **WhatsApp:** automated sending uses the WhatsApp Cloud API when
   `WHATSAPP_ACCESS_TOKEN` + `WHATSAPP_PHONE_NUMBER_ID` are set. Independently
@@ -257,6 +257,30 @@ console’s **Notification log** shows `SENT`, `FAILED` or `SIMULATED`.
   `TERMII_SENDER_ID` are set (this needs an approved sender ID and credit;
   there is no reliable free SMS API in Nigeria). The order page’s `sms:` link
   is free and needs no key.
+
+#### Email that reaches students
+
+Until a sending domain is verified, only the Resend account owner receives
+email. The pickup, delivery and ticket codes are always shown on the order
+page too, so nothing depends on email arriving. The admin **Notification log**
+shows a red banner with the failure count and the last Resend error while the
+sender is the test address or any email fails.
+
+Owner steps (Nosh does not buy or verify a domain for you):
+
+1. Own a domain you control DNS for (for example `yourdomain.com`).
+2. In Resend, open **Domains**, choose **Add Domain**, enter the domain
+   (a subdomain such as `mail.yourdomain.com` is fine) and pick a region.
+3. Add the DNS records Resend shows (SPF and DKIM TXT records, and the MX
+   record for the return path) at your DNS provider, then press **Verify** in
+   Resend. Status must read **Verified**.
+4. Set the sender on Vercel (Project, Settings, Environment Variables, or
+   `vercel env add EMAIL_FROM production`):
+   `EMAIL_FROM="Nosh <orders@yourdomain.com>"`. `RESEND_API_KEY` must already
+   be set. The old `NOTIFICATION_FROM_EMAIL` name still works if `EMAIL_FROM`
+   is empty.
+5. Redeploy, place a test order with a non-owner email, and check the admin
+   Notification log shows `SENT` and the banner is gone.
 
 ### Payouts
 

@@ -151,7 +151,9 @@ export function getFeatureNotifications(): boolean {
 }
 
 export function getNotificationFromEmail(): string | null {
-  return optional("NOTIFICATION_FROM_EMAIL") ?? null;
+  // EMAIL_FROM is the documented name. The old name still works so an
+  // existing deployment keeps sending until the owner switches.
+  return optional("EMAIL_FROM") ?? optional("NOTIFICATION_FROM_EMAIL") ?? null;
 }
 
 export function getResendApiKey(): string | null {
@@ -212,6 +214,7 @@ export function envPresence(): Record<string, boolean> {
     NOVAC_SECRET_KEY: Boolean(optional("NOVAC_SECRET_KEY")),
     NEXT_PUBLIC_APP_URL: Boolean(optional("NEXT_PUBLIC_APP_URL")),
     RESEND_API_KEY: Boolean(optional("RESEND_API_KEY")),
+    EMAIL_FROM: Boolean(optional("EMAIL_FROM")),
     NOTIFICATION_FROM_EMAIL: Boolean(optional("NOTIFICATION_FROM_EMAIL")),
     WHATSAPP_ACCESS_TOKEN: Boolean(optional("WHATSAPP_ACCESS_TOKEN")),
     WHATSAPP_PHONE_NUMBER_ID: Boolean(optional("WHATSAPP_PHONE_NUMBER_ID")),

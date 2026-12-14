@@ -10,6 +10,7 @@ import { expireUncollectedOrders } from "@/lib/expiry";
 import { expireUnusedTickets } from "@/lib/tickets";
 import { syncPendingRefunds } from "@/lib/refunds";
 import { processPendingNotifications } from "@/lib/notifications";
+import { emailProviderConfigured, getNotificationFromEmail } from "@/lib/env";
 import { requireAdminApi } from "@/lib/session";
 import { startOfDayLagos } from "@/lib/time";
 import { extractWebhookReference } from "@/lib/webhooks";
@@ -47,6 +48,29 @@ export async function GET() {
 
     const db = getDb();
     const startOfToday = startOfDayLagos();
+
+    // Email failures are surfaced here, not just in the server console, so an
+    // unverified sender is noticed before students miss their codes.
+    const [failedEmails, lastEmailFailure] = await Promise.all([
+      db.notification.count({ where: { channel: "EMAIL", status: "FAILED" } }),
+      db.notification.findFirst({
+        where: { channel: "EMAIL", status: "FAILED" },
+        orderBy: { updatedAt: "desc" },
+        select: { error: true, recipient: true, updatedAt: true },
+      }),
+    ]);
+    const emailFrom = getNotificationFromEmail();
+    const emailHealth = {
+      configured: emailProviderConfigured(),
+      sandboxSender: Boolean(emailFrom && /@resend\.dev/i.test(emailFrom)),
+      failedCount: failedEmails,
+      lastFailure: lastEmailFailure
+        ? {
+            error: lastEmailFailure.error,
+            at: lastEmailFailure.updatedAt.toISOString(),
+          }
+        : null,
+    };
 
     const [vendors, orders, payouts, paidToday, unpaid, openVendors, settingsRow, webhookEvents, notificationEvents, staff, sessions] =
       await Promise.all([
@@ -215,6 +239,7 @@ export async function GET() {
         ipAllowed: event.ipAllowed,
         result: event.result,
       })),
+      emailHealth,
       notifications: notificationEvents.map((notification) => ({
         id: notification.id,
         reference: notification.order.reference,
