@@ -180,6 +180,16 @@ export default async function VendorPage(props: {
           })),
         }))}
         platformFeeKobo={platformFeeKobo}
+        defaults={
+          student
+            ? {
+                name: student.student.name,
+                phone: student.student.phone,
+                email: student.student.email ?? "",
+              }
+            : undefined
+        }
+        reorder={reorder}
       />
     </div>
   );
