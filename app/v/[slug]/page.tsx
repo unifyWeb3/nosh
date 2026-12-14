@@ -6,6 +6,8 @@ import { getVendorWithMenu } from "@/lib/orders";
 import { getPlatformFeeKobo } from "@/lib/settings";
 import { formatMinutesOfDay, kitchenAvailability } from "@/lib/order-policy";
 import { getVendorRatingStats } from "@/lib/ratings";
+import { studentSession } from "@/lib/session";
+import { getStudentOrderForReorder } from "@/lib/student-account";
 
 export const dynamic = "force-dynamic";
 
@@ -28,8 +30,10 @@ export async function generateMetadata(props: {
 
 export default async function VendorPage(props: {
   params: Promise<{ slug: string }>;
+  searchParams: Promise<{ reorder?: string }>;
 }) {
   const { slug } = await props.params;
+  const { reorder: reorderId } = await props.searchParams;
 
   let vendor;
   try {
@@ -61,6 +65,36 @@ export default async function VendorPage(props: {
     count: 0,
   }));
   const available = vendor.menuItems.filter((item) => item.available);
+  const student = await studentSession().catch(() => null);
+
+  let reorder:
+    | { reference: string; lines: Array<{ menuItemId: string; quantity: number; modifierIds: string[] }>; notice: string | null }
+    | undefined;
+  if (reorderId && student) {
+    const rebuilt = await getStudentOrderForReorder(
+      student.student.id,
+      reorderId
+    ).catch(() => null);
+    if (rebuilt && rebuilt.order.vendor.slug === vendor.slug) {
+      const notes: string[] = [];
+      if (rebuilt.cart.dropped.length > 0) {
+        notes.push(`Removed unavailable: ${rebuilt.cart.dropped.join(", ")}.`);
+      }
+      if (rebuilt.cart.changedOptions.length > 0) {
+        notes.push(
+          `Some options are no longer available: ${rebuilt.cart.changedOptions.join(", ")}.`
+        );
+      }
+      if (rebuilt.cart.lines.length === 0) {
+        notes.push("Nothing from that order is available today. Pick something else below.");
+      }
+      reorder = {
+        reference: rebuilt.order.reference,
+        lines: rebuilt.cart.lines,
+        notice: notes.length > 0 ? notes.join(" ") : null,
+      };
+    }
+  }
 
   return (
     <div className="shell py-10 sm:py-14">

@@ -33,6 +33,16 @@ interface OrderBuilderProps {
   };
   items: BuilderItem[];
   platformFeeKobo: number;
+  defaults?: {
+    name: string;
+    phone: string;
+    email: string;
+  };
+  reorder?: {
+    reference: string;
+    lines: CartLineState[];
+    notice: string | null;
+  };
 }
 
 type PickupChoice = "ASAP" | "30" | "60" | "later";
@@ -61,20 +71,40 @@ function lineKey(menuItemId: string, modifierIds: string[]): string {
   return `${menuItemId}:${[...modifierIds].sort().join(",")}`;
 }
 
+function cartFromLines(lines: CartLineState[]): Record<string, CartLineState> {
+  const next: Record<string, CartLineState> = {};
+  for (const line of lines) {
+    next[lineKey(line.menuItemId, line.modifierIds)] = {
+      menuItemId: line.menuItemId,
+      quantity: line.quantity,
+      modifierIds: line.modifierIds,
+    };
+  }
+  return next;
+}
+
 function unitPriceKobo(item: BuilderItem, modifierIds: string[]): number {
   const mods = item.modifiers.filter((mod) => modifierIds.includes(mod.id));
   return item.priceKobo + mods.reduce((sum, mod) => sum + mod.priceKobo, 0);
 }
 
-export function OrderBuilder({ vendor, items, platformFeeKobo }: OrderBuilderProps) {
-  const [cart, setCart] = useState<Record<string, CartLineState>>({});
+export function OrderBuilder({
+  vendor,
+  items,
+  platformFeeKobo,
+  defaults,
+  reorder,
+}: OrderBuilderProps) {
+  const [cart, setCart] = useState<Record<string, CartLineState>>(() =>
+    reorder ? cartFromLines(reorder.lines) : {}
+  );
   const [query, setQuery] = useState("");
   const [category, setCategory] = useState("All");
   const [customizingId, setCustomizingId] = useState<string | null>(null);
   const [pendingModifiers, setPendingModifiers] = useState<Record<string, string[]>>({});
-  const [name, setName] = useState("");
-  const [phone, setPhone] = useState("");
-  const [email, setEmail] = useState("");
+  const [name, setName] = useState(defaults?.name ?? "");
+  const [phone, setPhone] = useState(defaults?.phone ?? "");
+  const [email, setEmail] = useState(defaults?.email ?? "");
   const [pickupChoice, setPickupChoice] = useState<PickupChoice>("ASAP");
   const [specialInstructions, setSpecialInstructions] = useState("");
   const [someoneElse, setSomeoneElse] = useState(false);
@@ -89,6 +119,17 @@ export function OrderBuilder({ vendor, items, platformFeeKobo }: OrderBuilderPro
   const fallbackTimerRef = useRef<number | null>(null);
   const navigationTimerRef = useRef<number | null>(null);
   const abortRef = useRef<AbortController | null>(null);
+
+  useEffect(() => {
+    if (!reorder) return;
+    // A rebuilt cart goes straight to the checkout form, below the menu.
+    const timer = window.setTimeout(() => {
+      document
+        .getElementById("checkout")
+        ?.scrollIntoView({ behavior: "smooth", block: "start" });
+    }, 120);
+    return () => window.clearTimeout(timer);
+  }, [reorder]);
 
   useEffect(() => {
     return () => {
@@ -357,7 +398,30 @@ export function OrderBuilder({ vendor, items, platformFeeKobo }: OrderBuilderPro
   ];
 
   return (
-    <div className="mt-8 grid gap-8 lg:grid-cols-[1.5fr_1fr] lg:items-start">
+    <>
+      {reorder ? (
+        <div className="mt-6 rounded-2xl border border-leaf/25 bg-leaf/5 p-4 text-sm text-forest sm:flex sm:items-center sm:justify-between sm:gap-4">
+          <div>
+            <p className="font-semibold">
+              Cart rebuilt from {reorder.reference}
+            </p>
+            {reorder.notice ? (
+              <p className="mt-1 text-xs leading-5 text-ink/60">{reorder.notice}</p>
+            ) : (
+              <p className="mt-1 text-xs leading-5 text-ink/60">
+                Prices and availability are today&apos;s. Check the tray, then pay.
+              </p>
+            )}
+          </div>
+          <Link
+            href="/me"
+            className="mt-2 inline-flex text-xs font-semibold text-forest no-underline hover:underline sm:mt-0"
+          >
+            Back to my orders
+          </Link>
+        </div>
+      ) : null}
+      <div className="mt-8 grid gap-8 lg:grid-cols-[1.5fr_1fr] lg:items-start">
       <section aria-labelledby="menu-heading">
         <div className="flex flex-wrap items-end justify-between gap-4">
           <div>
@@ -583,7 +647,7 @@ export function OrderBuilder({ vendor, items, platformFeeKobo }: OrderBuilderPro
         </ul>
       </section>
 
-      <aside className="card sticky top-24 p-6">
+      <aside id="checkout" className="card scroll-mt-24 p-6 lg:sticky lg:top-24">
         <div className="flex items-center justify-between">
           <h2 className="text-xl text-forest">Your tray</h2>
           <span className="text-xs text-ink/45">
@@ -831,6 +895,7 @@ export function OrderBuilder({ vendor, items, platformFeeKobo }: OrderBuilderPro
           </p>
         </form>
       </aside>
-    </div>
+      </div>
+    </>
   );
 }

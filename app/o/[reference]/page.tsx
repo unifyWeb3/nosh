@@ -7,6 +7,7 @@ import { orderTimeline, serializeOrder } from "@/lib/order-view";
 import { getOrderByReference } from "@/lib/order-queries";
 import { getSupportWhatsApp } from "@/lib/env";
 import { isCheckoutRedirectReturn, syncPaymentFromNovac } from "@/lib/payments";
+import { studentSession } from "@/lib/session";
 
 export const dynamic = "force-dynamic";
 
@@ -98,6 +99,7 @@ export default async function OrderPage(props: {
   }
 
   const view = serializeOrder(order);
+  const student = await studentSession().catch(() => null);
 
   return (
     <div className="shell py-10 sm:py-14">
@@ -112,6 +114,7 @@ export default async function OrderPage(props: {
           initialOrder={view}
           initialTimeline={orderTimeline(view)}
           supportWhatsApp={getSupportWhatsApp()}
+          studentSignedIn={Boolean(student)}
           paymentUrl={
             order.status === "AWAITING_PAYMENT"
               ? (view.payment?.redirectUrl ?? null)

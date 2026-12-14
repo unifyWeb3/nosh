@@ -334,6 +334,18 @@ async function main(): Promise<void> {
     });
   }
 
+  // Demo student account for the account, history and reorder flow.
+  await prisma.student.upsert({
+    where: { phone: "08000000010" },
+    update: {},
+    create: {
+      name: "Ada Obi",
+      phone: "08000000010",
+      email: "ada.obi@example.com",
+      pinHash: hashPin(DEMO_PIN),
+    },
+  });
+
   // Six past collected orders per kitchen, spread over the last few days.
   const createdOrders: Array<{
     id: string;

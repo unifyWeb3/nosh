@@ -32,7 +32,8 @@ npm run dev
 
 | Surface | URL | Login |
 | --- | --- | --- |
-| Student | `/` and `/v/mama-put` | none |
+| Student | `/` and `/v/mama-put` | none, guest checkout |
+| Student account (optional) | `/me` | `08000000010` + PIN `123456` |
 | Vendor staff console | `/vendor/login` | staff phone + PIN `123456` |
 | Admin console | `/admin` | `ADMIN_PASSWORD` from the environment |
 | Demo guide | `/demo` | none |
@@ -53,6 +54,10 @@ Demo staff accounts, test mode only. Every account uses PIN `123456`:
 Sign in at `/vendor/login`. Sessions last 12 hours. Use **Sign out** before
 handing the phone to another kitchen, or use **Switch kitchen** when the owner
 account is linked to more than one.
+
+The demo student account is **Ada Obi**, phone `08000000010`, PIN `123456`,
+with email `ada.obi@example.com`. Sign in at `/me/login`. A guest order placed
+with that phone joins the account on first sign-in.
 
 Each seeded kitchen has five items, six past collected orders and its payout
 account. Menus have search, category chips, per-item **Customize** options
@@ -87,6 +92,12 @@ real transfer was made for demo data.
 8. Sign in at `/admin` and open **Settlements** to run a payout batch. Vendors are
    paid the subtotal of `COLLECTED`, not-yet-paid-out orders. The platform fee
    stays with Nosh. Test-mode refusals are recorded as `SIMULATED`.
+9. Sign in at `/me/login` as the demo student (`08000000010`, PIN `123456`).
+   Guest orders placed with that phone attach on sign-in. `/me` shows active
+   orders first, then past orders with kitchen, items, amount, date and rating.
+   **Reorder** rebuilds the cart at today's prices and availability, then goes
+   straight to checkout. Saved details prefill checkout, and up to three
+   delivery spots can be stored for the delivery phase.
 
 ---
 
@@ -357,12 +368,14 @@ app/
   v/[slug]/                   menu + cart + checkout form
   o/[reference]/              student ticket, pickup code and timeline
   vendor/                     staff phone+PIN login, server sessions, live board
+  me/                         optional student account, history and reorder
   admin/                      menus, refunds, payouts, settings
   demo/                       judge guide and seeded logins
   api/
     orders/                   create order, student poll + verify
     webhooks/novac/           store-then-process webhook
     vendor/                   login, dashboard poll, actions, collect, settings
+    student/                  register, login, logout, account, spots
     admin/                    login, overview, vendors, menu, refunds, payouts, settings
     cron/auto-reject/         optional protected worker
     health/                   DB + config presence
@@ -370,6 +383,8 @@ components/
   order-builder.tsx           cart and checkout form
   order-tracker.tsx           student live ticket
   vendor-console.tsx          kitchen board, chime, pickup code
+  student-login.tsx           phone and PIN sign in or create account
+  student-account.tsx         active orders, history, reorder, saved spots
   admin-console.tsx           operations console
 lib/
   novac.ts                    client, key policy, field mapping, logging
@@ -379,7 +394,10 @@ lib/
   webhooks.ts                 idempotent trigger handling
   orders.ts                   order creation + initiate + split fallback
   money.ts                    kobo <-> naira
-  auth.ts / session.ts        scrypt PINs and HMAC cookies
+  auth.ts / session.ts        scrypt PINs, HMAC cookies, server session rows
+  student-auth.ts             student registration, PIN login and sessions
+  student-account.ts          order history, guest order attach, saved spots
+  reorder.ts                  rebuild a past cart at current prices
 prisma/
   schema.prisma               Nosh data model
   seed.ts                     idempotent demo
@@ -400,8 +418,12 @@ Key data rules:
 
 ## Security notes
 
-- Staff PINs are hashed with scrypt. A vendor session is a server-side row
-  behind an httpOnly, secure, sameSite=lax cookie; sign out deletes the row.
+- Staff and student PINs are hashed with scrypt. Vendor and student sessions
+  are server-side rows behind httpOnly, secure, sameSite=lax cookies; sign out
+  deletes the row. The two session types are separate.
+- Guest checkout never requires an account. A guest order joins an account
+  only when the order phone matches the account and the reference is in that
+  browser's local order list.
 - Admin uses one password (`ADMIN_PASSWORD`) with a signed session; there is no
   user table by design.
 - Webhook payloads are never trusted; Verify is authoritative.
@@ -411,8 +433,9 @@ Key data rules:
 
 ## What is deliberately not built
 
-- Student accounts, saved cards and order history across devices.
-- Delivery riders, Nosh is pickup only.
+- Saved cards and payment methods. The account stores order history only.
+- Delivery riders, Nosh is pickup only. Delivery spots are stored for the
+  delivery phase.
 - Ratings, favourites and push notifications.
 - Partial refunds from the UI (the Novac partial-refund client exists; the
   product refunds the full verified amount).

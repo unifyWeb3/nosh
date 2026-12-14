@@ -39,6 +39,7 @@ export interface CreateOrderInput {
   specialInstructions?: string | null;
   collectorName?: string | null;
   idempotencyKey?: string | null;
+  studentId?: string | null;
 }
 
 export interface CreateOrderResult {
@@ -235,6 +236,7 @@ export async function createOrderWithCheckout(
             customerName: input.customerName,
             customerPhone: input.customerPhone,
             customerEmail: input.customerEmail.toLowerCase(),
+            studentId: input.studentId ?? null,
             itemsJson: snapshots as unknown as Prisma.InputJsonValue,
             subtotalKobo,
             platformFeeKobo,

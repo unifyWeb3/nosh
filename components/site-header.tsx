@@ -46,12 +46,21 @@ export function SiteHeader() {
           <Link href="/#my-orders" className="no-underline hover:text-forest">
             My orders
           </Link>
+          <Link href="/me" className="no-underline hover:text-forest">
+            Account
+          </Link>
           <Link href="/demo" className="no-underline hover:text-forest">
             Demo
           </Link>
         </nav>
 
         <div className="flex items-center gap-2">
+          <Link
+            href="/me"
+            className="text-xs font-semibold text-ink/60 no-underline hover:text-forest sm:hidden"
+          >
+            Account
+          </Link>
           {testMode ? (
             <span
               className="pill border-clay/35 bg-clay/10 text-clay"

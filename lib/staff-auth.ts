@@ -3,6 +3,7 @@ import type { StaffRole } from "@prisma/client";
 import { getDb } from "@/lib/db";
 import { hashPin, verifyPin } from "@/lib/auth";
 import { getNovacMode } from "@/lib/env";
+import { normalizePhone } from "@/lib/phone";
 import {
   clearRateLimit,
   rateLimitStatus,
@@ -47,16 +48,6 @@ export type StaffAuthResult =
       retryAfterSeconds?: number;
     };
 
-/** Store phone numbers as 0XXXXXXXXXX, the form the rest of the app uses. */
-export function normalizeStaffPhone(value: string): string {
-  const digits = value.replace(/\D/g, "");
-  if (digits.startsWith("234") && digits.length === 13) {
-    return `0${digits.slice(3)}`;
-  }
-  if (digits.length === 10) return `0${digits}`;
-  return digits;
-}
-
 function loginKey(phone: string): string {
   return `vendor-staff-login:${phone}`;
 }
@@ -69,7 +60,7 @@ export async function authenticateVendorStaff(
   rawPhone: string,
   pin: string
 ): Promise<StaffAuthResult> {
-  const phone = normalizeStaffPhone(rawPhone);
+  const phone = normalizePhone(rawPhone);
   const limitKey = loginKey(phone);
   const status = rateLimitStatus(limitKey, {
     limit: STAFF_LOGIN_LIMIT,

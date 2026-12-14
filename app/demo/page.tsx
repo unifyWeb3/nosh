@@ -269,7 +269,9 @@ export default async function DemoPage() {
                 <tr>
                   <td className="font-semibold">Student</td>
                   <td className="text-xs text-ink/55">
-                    No account. Order at <span className="font-mono">/v/[slug]</span>.
+                    Order at <span className="font-mono">/v/[slug]</span> as a guest,
+                    or sign in at <span className="font-mono">/me/login</span> with
+                    the demo student account from the README.
                   </td>
                 </tr>
                 <tr>

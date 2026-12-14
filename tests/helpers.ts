@@ -12,7 +12,7 @@ import { nairaToKobo } from "@/lib/money";
 
 export async function resetDb(): Promise<void> {
   await getDb().$executeRawUnsafe(
-    `TRUNCATE TABLE "Rating", "Notification", "PaymentEvent", "Refund", "Payment", "Order", "Payout", "MenuItemModifier", "MenuItem", "VendorSession", "VendorStaffVendor", "VendorStaff", "Vendor", "WebhookEvent", "NovacLog", "Setting" RESTART IDENTITY CASCADE`
+    `TRUNCATE TABLE "Rating", "Notification", "PaymentEvent", "Refund", "Payment", "Order", "Payout", "MenuItemModifier", "MenuItem", "StudentSession", "StudentSavedSpot", "Student", "VendorSession", "VendorStaffVendor", "VendorStaff", "Vendor", "WebhookEvent", "NovacLog", "Setting" RESTART IDENTITY CASCADE`
   );
 }
 
@@ -69,6 +69,9 @@ export async function createTestOrder(input: {
   paidAt?: Date | null;
   payoutId?: string | null;
   splitSettled?: boolean;
+  customerName?: string;
+  customerPhone?: string;
+  studentId?: string | null;
 }) {
   const db = getDb();
   const status = input.status ?? "AWAITING_PAYMENT";
@@ -118,8 +121,9 @@ export async function createTestOrder(input: {
     data: {
       vendorId: input.vendorId,
       reference,
-      customerName: "Ada Obi",
-      customerPhone: "08012345678",
+      customerName: input.customerName ?? "Ada Obi",
+      customerPhone: input.customerPhone ?? "08012345678",
+      studentId: input.studentId ?? null,
       customerEmail: "ada@example.com",
       itemsJson: [
         {

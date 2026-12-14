@@ -144,6 +144,8 @@ model Order {
   customerName     String
   customerPhone    String
   customerEmail    String
+  studentId        String?
+  student          Student?    @relation(fields: [studentId], references: [id], onDelete: SetNull)
   itemsJson        Json
   subtotalKobo     Int
   platformFeeKobo  Int
@@ -176,6 +178,7 @@ model Order {
   @@index([vendorId, status, createdAt])
   @@index([status, paidAt])
   @@index([payoutId])
+  @@index([studentId, createdAt])
 }
 
 model VendorStaff {
@@ -215,6 +218,46 @@ model VendorSession {
   @@index([staffId])
   @@index([activeVendorId])
   @@index([expiresAt])
+}
+
+model Student {
+  id        String   @id @default(cuid())
+  name      String
+  phone     String   @unique
+  email     String?
+  pinHash   String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  sessions StudentSession[]
+  orders   Order[]
+  spots    StudentSavedSpot[]
+}
+
+model StudentSession {
+  id        String   @id @default(cuid())
+  tokenHash String   @unique
+  studentId String
+  student   Student  @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+
+  @@index([studentId])
+  @@index([expiresAt])
+}
+
+model StudentSavedSpot {
+  id        String   @id @default(cuid())
+  studentId String
+  student   Student  @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  label     String
+  hall      String
+  detail    String
+  sortOrder Int      @default(0)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([studentId, sortOrder])
 }
 
 model Payment {

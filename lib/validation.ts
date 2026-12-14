@@ -67,6 +67,40 @@ export const staffUpdateSchema = z.object({
   vendorIds: z.array(z.string().trim().min(1)).min(1).max(20).optional(),
 });
 
+const optionalEmailSchema = z
+  .union([z.literal(""), z.string().trim().email().max(140)])
+  .optional();
+
+const orderReferencesSchema = z
+  .array(z.string().trim().min(4).max(60))
+  .max(30)
+  .optional();
+
+export const studentRegisterSchema = z.object({
+  name: z.string().trim().min(2).max(80),
+  phone: phoneSchema,
+  pin: z.string().regex(/^\d{6}$/, "PIN must be 6 digits."),
+  email: optionalEmailSchema,
+  orderReferences: orderReferencesSchema,
+});
+
+export const studentLoginSchema = z.object({
+  phone: phoneSchema,
+  pin: z.string().regex(/^\d{6}$/, "PIN must be 6 digits."),
+  orderReferences: orderReferencesSchema,
+});
+
+export const studentProfileSchema = z.object({
+  name: z.string().trim().min(2).max(80).optional(),
+  email: optionalEmailSchema,
+});
+
+export const studentSpotSchema = z.object({
+  label: z.string().trim().min(2).max(40),
+  hall: z.string().trim().min(2).max(80),
+  detail: z.string().trim().min(2).max(100),
+});
+
 export const vendorSwitchSchema = z.object({
   vendorId: z.string().trim().min(1),
 });

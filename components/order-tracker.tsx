@@ -151,11 +151,13 @@ export function OrderTracker({
   initialTimeline,
   supportWhatsApp,
   paymentUrl,
+  studentSignedIn,
 }: {
   initialOrder: OrderView;
   initialTimeline: TimelineEntry[];
   supportWhatsApp?: string | null;
   paymentUrl?: string | null;
+  studentSignedIn?: boolean;
 }) {
   const [order, setOrder] = useState(initialOrder);
   const [timeline, setTimeline] = useState(initialTimeline);
@@ -266,6 +268,36 @@ export function OrderTracker({
           <p className="mt-5 max-w-xl text-sm leading-6 text-ink/60">
             {status.blurb}
           </p>
+
+          {!studentSignedIn && paid ? (
+            <div className="mt-5 rounded-2xl border border-forest/20 bg-forest/5 p-4">
+              <p className="text-sm font-semibold text-forest">
+                Save your orders and pay faster next time
+              </p>
+              <p className="mt-1 text-xs leading-5 text-ink/60">
+                Create a free account with this phone number. Guest orders on
+                this phone join your history, and your details prefill checkout.
+              </p>
+              <div className="mt-3 flex flex-wrap gap-2">
+                <Link
+                  href={`/me/login?mode=register&next=${encodeURIComponent(
+                    `/o/${order.reference}`
+                  )}`}
+                  className="btn-primary btn-small no-underline"
+                >
+                  Create account
+                </Link>
+                <Link
+                  href={`/me/login?next=${encodeURIComponent(
+                    `/o/${order.reference}`
+                  )}`}
+                  className="btn-ghost btn-small no-underline"
+                >
+                  Sign in
+                </Link>
+              </div>
+            </div>
+          ) : null}
 
           {order.status === "AWAITING_PAYMENT" && paymentUrl ? (
             <a

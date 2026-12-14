@@ -55,6 +55,11 @@ export function loadMyOrders(): MyOrderEntry[] {
   }
 }
 
+/** Order references for attaching guest history after sign in. */
+export function rememberedOrderReferences(): string[] {
+  return loadMyOrders().map((order) => order.reference);
+}
+
 export function clearMyOrders(): void {
   try {
     window.localStorage.removeItem(MY_ORDERS_KEY);
