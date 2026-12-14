@@ -231,8 +231,11 @@ mismatch is logged but accepted, in live mode it is rejected only when
   and labelled in the UI. It is never presented as a real refund.
 - A `PAID` order not accepted within 10 minutes is rejected and refunded. Because
   the free deployment has no always-on worker, the rule runs lazily on vendor
-  dashboard, student order page and admin page loads, plus the optional
+  dashboard, student order page and admin page loads, plus the
   `GET/POST /api/cron/auto-reject` endpoint protected by `CRON_SECRET`.
+  `.github/workflows/background-jobs.yml` calls that endpoint every 5 minutes
+  once a `CRON_SECRET` Actions secret is set (same value as the Vercel env),
+  so refunds, expiry and notifications run even when nobody opens a page.
 
 ### Order notifications
 
