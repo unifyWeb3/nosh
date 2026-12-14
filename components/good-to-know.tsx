@@ -79,7 +79,7 @@ export function GoodToKnow() {
               <dd>{deliveryOfferMinutes}m</dd>
             </div>
             <div className="faq-stat">
-              <dt>Pickup held</dt>
+              <dt>Held</dt>
               <dd>{expireHours}h</dd>
             </div>
           </dl>
