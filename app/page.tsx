@@ -1,7 +1,9 @@
 import Link from "next/link";
+import { GoodToKnow } from "@/components/good-to-know";
+import { HowItWorks } from "@/components/how-it-works";
 import { MyOrders } from "@/components/my-orders";
 import { getDb } from "@/lib/db";
-import { kitchenAvailability } from "@/lib/order-policy";
+import { AUTO_REJECT_AFTER_MS, kitchenAvailability } from "@/lib/order-policy";
 import { formatNaira } from "@/lib/money";
 import { formatTimeLagos } from "@/lib/time";
 
@@ -99,9 +101,11 @@ export default async function HomePage() {
             </div>
             <div>
               <dt className="text-[10px] font-semibold uppercase tracking-[0.14em] text-ink/45">
-                Pickup hold
+                Accept window
               </dt>
-              <dd className="mt-1 font-display text-2xl text-forest">10m</dd>
+              <dd className="mt-1 font-display text-2xl text-forest">
+                {Math.round(AUTO_REJECT_AFTER_MS / 60_000)}m
+              </dd>
             </div>
           </dl>
         </div>
@@ -268,35 +272,9 @@ export default async function HomePage() {
         )}
       </section>
 
-      <section className="shell mt-20">
-        <div className="grid gap-4 rounded-3xl bg-forest p-8 text-paper sm:p-10 md:grid-cols-3">
-          <div>
-            <p className="font-display text-3xl text-gold">01</p>
-            <h3 className="mt-3 text-lg text-paper">Order and pay</h3>
-            <p className="mt-2 text-sm leading-6 text-paper/65">
-              Build your tray, choose pickup or a delivery zone, and pay on
-              Novac checkout. Card, transfer or USSD.
-            </p>
-          </div>
-          <div>
-            <p className="font-display text-3xl text-gold">02</p>
-            <h3 className="mt-3 text-lg text-paper">Verified, then cooked</h3>
-            <p className="mt-2 text-sm leading-6 text-paper/65">
-              We confirm the payment with Novac Verify, reference, amount and
-              currency, before the kitchen gets the ticket.
-            </p>
-          </div>
-          <div>
-            <p className="font-display text-3xl text-gold">03</p>
-            <h3 className="mt-3 text-lg text-paper">Collect or get it delivered</h3>
-            <p className="mt-2 text-sm leading-6 text-paper/65">
-              Pickup orders show a six-character code at the counter. Delivery
-              orders are matched to a rider, and the four-digit delivery code
-              confirms the handoff at your door.
-            </p>
-          </div>
-        </div>
-      </section>
+      <HowItWorks />
+
+      <GoodToKnow />
     </div>
   );
 }

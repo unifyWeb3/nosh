@@ -28,6 +28,11 @@ export function SiteFooter() {
               </Link>
             </li>
             <li>
+              <Link href="/#good-to-know" className="no-underline hover:text-paper">
+                Good to know
+              </Link>
+            </li>
+            <li>
               <Link href="/demo" className="no-underline hover:text-paper">
                 Demo guide
               </Link>

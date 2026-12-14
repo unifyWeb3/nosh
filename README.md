@@ -538,4 +538,5 @@ Key data rules:
 Built at GDG OAU × Novac Builders Jam 2026.
 
 - Product and engineering: Nosh
+- Landing page motion and the "Good to know" FAQ: vincentDev ([vincentofweb3](https://github.com/vincentofweb3))
 - Payments: [Novac](https://novacpayment.com)
