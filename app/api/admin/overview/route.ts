@@ -10,7 +10,7 @@ import { expireUncollectedOrders } from "@/lib/expiry";
 import { expireUnusedTickets } from "@/lib/tickets";
 import { syncPendingRefunds } from "@/lib/refunds";
 import { processPendingNotifications } from "@/lib/notifications";
-import { emailProviderConfigured, getNotificationFromEmail } from "@/lib/env";
+import { emailProviderConfigured, getEmailProvider, getNotificationFromEmail } from "@/lib/env";
 import { requireAdminApi } from "@/lib/session";
 import { startOfDayLagos } from "@/lib/time";
 import { extractWebhookReference } from "@/lib/webhooks";
@@ -62,7 +62,12 @@ export async function GET() {
     const emailFrom = getNotificationFromEmail();
     const emailHealth = {
       configured: emailProviderConfigured(),
-      sandboxSender: Boolean(emailFrom && /@resend\.dev/i.test(emailFrom)),
+      provider: getEmailProvider(),
+      sandboxSender: Boolean(
+        getEmailProvider() === "resend" &&
+          emailFrom &&
+          /@resend\.dev/i.test(emailFrom)
+      ),
       failedCount: failedEmails,
       lastFailure: lastEmailFailure
         ? {

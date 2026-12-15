@@ -619,7 +619,7 @@ export function AdminConsole() {
                 ) : null}
                 {!data.emailHealth.configured ? (
                   <p className="mt-1">
-                    RESEND_API_KEY or EMAIL_FROM is missing, so emails are
+                    No email provider key or EMAIL_FROM is set, so emails are
                     stored as SIMULATED.
                   </p>
                 ) : null}
