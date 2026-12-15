@@ -27,6 +27,12 @@ Nosh is a working campus ordering system with two fulfilment paths:
 
 Live (Novac test mode): <https://nosh-oxunify.vercel.app>.
 
+**Demo film:** ["The ten-minute promise" (98 seconds)](https://nosh-oxunify.vercel.app/demo-film.mp4),
+following one real test order from menu to kitchen, rider and settlement.
+Captions: [demo-film.srt](https://nosh-oxunify.vercel.app/demo-film.srt). The
+film is a HyperFrames composition built from live captures of this deployment;
+its source and review notes live outside this repo.
+
 **Novac features used:** hosted checkout, Verify, webhooks, refunds and
 partial refunds, bank list, account name check, transfers (vendor and rider
 payouts) and virtual accounts. The endpoint table is under
