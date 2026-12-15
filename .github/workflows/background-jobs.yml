@@ -1,0 +1,49 @@
+name: Background jobs
+
+# Calls /api/cron/auto-reject every 5 minutes so the 10-minute refund rule,
+# uncollected-order expiry and queued notifications run even when nobody
+# opens a page. Vercel Hobby only allows daily crons (a more frequent
+# schedule in vercel.json fails the deploy), so the schedule lives here.
+#
+# Setup (once):
+#   1. Vercel project env: CRON_SECRET=<long random string>, then redeploy.
+#   2. GitHub repo > Settings > Secrets and variables > Actions:
+#      secret CRON_SECRET (same value). Optional variable NOSH_APP_URL.
+# Until the secret exists this workflow does nothing and exits green.
+# GitHub runs schedules best-effort, so a tick can arrive a few minutes late;
+# the lazy checks on page loads stay in place as the backstop.
+
+on:
+  schedule:
+    - cron: "*/5 * * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: background-jobs
+  cancel-in-progress: false
+
+jobs:
+  tick:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Run auto-reject, expiry and notifications
+        env:
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+          APP_URL: ${{ vars.NOSH_APP_URL || 'https://nosh-three.vercel.app' }}
+        run: |
+          if [ -z "$CRON_SECRET" ]; then
+            echo "::notice::CRON_SECRET is not set for Actions, skipping. Page-load checks still run."
+            exit 0
+          fi
+          status=$(curl -sS -o response.json -w '%{http_code}' --max-time 60 \
+            -X POST -H "Authorization: Bearer $CRON_SECRET" \
+            "$APP_URL/api/cron/auto-reject")
+          # Counts only: the full response lists order ids and this log is public.
+          jq -c '{ok, processed, expired, notificationsProcessed, error}' response.json || true
+          if [ "$status" != "200" ]; then
+            echo "::error::Cron endpoint returned HTTP $status"
+            exit 1
+          fi
