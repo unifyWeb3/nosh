@@ -365,6 +365,8 @@ therefore stays the default and only flow; the conditional
 | 80 | Production `EMAIL_FROM` is set to `Nosh <onboarding@resend.dev>` and the legacy `NOTIFICATION_FROM_EMAIL` is removed. Without a verified domain Resend only delivers to the account owner, so this changes the variable name, not who receives mail. A custom sender still needs a domain the owner controls DNS for (README steps). | One documented name, no fallback ambiguity. The no-domain limit is a Resend account limit, not a Nosh setting that can be configured away. |
 
 
+| 81 | The demo film is hosted at `/demo-film.mp4` on the Vercel deployment (HyperFrames render from live captures, 98.7 s, voiceover plus burned-in captions, -16.2 LUFS). No YouTube account was used. The shuttle scene is drawn and labelled "PREVIEW · FEATURE_TICKETS=true" because production runs with the flag off. | A self-hosted file needs no account and cannot be lost to a processing queue. Labelling the one drawn frame keeps the honesty rule that every other screen is captured. |
+
 ## Phase 3 live verification (2026-12-14)
 
 Delivery, riders and the switch path were exercised against production at
