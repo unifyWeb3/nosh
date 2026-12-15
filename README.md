@@ -75,6 +75,12 @@ Sign in at `/vendor/login`. Sessions last 12 hours. Use **Sign out** before
 handing the phone to another kitchen, or use **Switch kitchen** when the owner
 account is linked to more than one.
 
+The login form takes the staff phone number plus the six-digit staff PIN. It
+is not the admin password, and a random phone number is refused on purpose:
+only the numbers above exist. On the `test` Novac mode the login page lists
+every demo kitchen with a tap-to-fill **Use** button, and each card on `/demo`
+links straight to `/vendor/login?phone=...` with the number prefilled.
+
 The demo student account is **Ada Obi**, phone `08000000010`, PIN `123456`,
 with email `ada.obi@example.com`. Sign in at `/me/login`. A guest order placed
 with that phone joins the account on first sign-in.
@@ -97,8 +103,13 @@ real transfer was made for demo data.
    dish (e.g. extra protein, no pepper), add a preference note and pick ASAP
    (labelled with the kitchen’s prep estimate), then submit. The order is
    created as `AWAITING_PAYMENT`; it is not visible to the kitchen.
-2. Complete the Novac checkout when keys are configured. You return to
-   `/o/NOSH-...?source=redirect`, which runs Verify immediately.
+2. Complete the Novac checkout when keys are configured. Nosh's own order call
+   answers in about a second, but Novac's hosted checkout page itself can take
+   several seconds to appear (measured 4 to 12 seconds). A full-screen handoff
+   ("Creating your order", then "Opening Novac checkout") names the kitchen,
+   total and reference while you wait, and the browser connection to Novac is
+   preconnected from the page head. Stay on that screen; do not close the tab.
+   You return to `/o/NOSH-...?source=redirect`, which runs Verify immediately.
 3. Confirm the order turns `PAID` only with a matching reference, amount and
    currency. The order page shows the Novac status, channel and verification
    time.
@@ -125,15 +136,22 @@ real transfer was made for demo data.
 10. Place a delivery order from `/v/mama-put`: choose **Delivery**, select a
     zone, add a landmark, and submit. The Novac amount is food + platform fee +
     delivery fee in one charge.
-11. As the kitchen, accept and mark the order ready. Sign in at `/rider/login`
-    as `08000000011` / `123456`, open **Open jobs**, and take it. The job shows
-    the fee, kitchen, zone and landmark. Confirm pickup with the kitchen's
-    six-character code.
-12. The student page shows **Rider on the way** and a four-digit delivery code.
-    The rider enters that code to complete the delivery. A wrong code is
-    rejected, and the rider never receives the student's delivery code from the
-    server. Five wrong codes lock the job for 15 minutes, counted in the
-    database, so the four digits cannot be guessed.
+11. As the kitchen, accept and mark the order ready. Delivery uses **two
+    different codes**, and mixing them up is the one confusing step. The
+    kitchen screen shows a **Rider pickup code** (the order's six-character
+    pickup code) once the order is `READY` or `ASSIGNED`; the rider reads that
+    code from the kitchen. The student never has this code. Sign in at
+    `/rider/login` as `08000000011` / `123456`, open **Open jobs**, and take it.
+    The job shows the fee, kitchen, zone and landmark. Confirm pickup with the
+    kitchen's six-character code.
+12. The student page shows **Rider on the way** and only their four-digit
+    delivery code. The rider enters that code to complete the delivery. A wrong
+    code is rejected (including the kitchen pickup code), and the rider never
+    receives the student's delivery code from the server. Five wrong codes lock
+    the job for 15 minutes, counted in the database, so the four digits cannot
+    be guessed. Verified live end to end on order
+    `NOSH-MAMAPUT-09DB9A81`: the delivery code was refused at pickup, the
+    kitchen code was refused at delivery, and the student code completed it.
 13. Open the admin **Delivery** tab to see the live board, delivery zones,
     rider approvals and bank details, and rider earnings. Run **Run rider
     payouts** to pay each rider the delivery fees for completed deliveries,

@@ -553,7 +553,7 @@ export function OrderTracker({
               )}
               <p className="mt-1 text-[11px] leading-4 text-ink/40">
                 {delivery
-                  ? "Give this 4-digit code to the rider when your food arrives."
+                  ? "Give this 4-digit code to the rider when your food arrives. The rider checks a separate code with the kitchen when collecting it, so this is the only code you share."
                   : ticket
                     ? "Show this when you board. It works once."
                     : "Show this at the counter. It works once."}

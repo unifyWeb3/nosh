@@ -18,6 +18,17 @@ export default function RootLayout({
 }: Readonly<{ children: React.ReactNode }>) {
   return (
     <html lang="en">
+      <head>
+        {/* Novac hosted checkout lives on its own origin and can take a few
+            seconds to load. Warm the connection on every page so the redirect
+            after Pay does not pay for DNS and TLS first. */}
+        <link
+          rel="preconnect"
+          href="https://checkout.novacpayment.com"
+          crossOrigin="anonymous"
+        />
+        <link rel="dns-prefetch" href="https://checkout.novacpayment.com" />
+      </head>
       <body className="flex min-h-screen flex-col">
         <SiteHeader />
         <main className="flex-1">{children}</main>

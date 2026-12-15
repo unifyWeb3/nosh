@@ -126,6 +126,8 @@ export function OrderBuilder({
   const [error, setError] = useState<string | null>(null);
   const [failedReference, setFailedReference] = useState<string | null>(null);
   const [checkoutUrl, setCheckoutUrl] = useState<string | null>(null);
+  const [pendingReference, setPendingReference] = useState<string | null>(null);
+  const [handoff, setHandoff] = useState(false);
   const [showFallback, setShowFallback] = useState(false);
   const inFlightRef = useRef(false);
   const idempotencyKeyRef = useRef<string | null>(null);
@@ -273,6 +275,7 @@ export function OrderBuilder({
     setFailedReference(null);
     setShowFallback(false);
     setCheckoutUrl(null);
+    setPendingReference(null);
 
     if (!vendor.isOpen) {
       setError(transport ? "Ticket sales are paused right now." : "This kitchen is closed right now.");
@@ -302,6 +305,7 @@ export function OrderBuilder({
 
     inFlightRef.current = true;
     setSubmitting(true);
+    setHandoff(true);
     const controller = new AbortController();
     abortRef.current = controller;
 
@@ -311,6 +315,7 @@ export function OrderBuilder({
       controller.abort();
       inFlightRef.current = false;
       setSubmitting(false);
+      setHandoff(false);
       setError(
         "Checkout is taking longer than expected. Tap Pay again to retry. You will not be charged twice."
       );
@@ -358,6 +363,7 @@ export function OrderBuilder({
         if (data.orderReference) setFailedReference(data.orderReference);
         inFlightRef.current = false;
         setSubmitting(false);
+        setHandoff(false);
         return;
       }
 
@@ -372,6 +378,7 @@ export function OrderBuilder({
 
       window.clearTimeout(apiTimer);
       setCheckoutUrl(data.paymentRedirectUrl);
+      if (data.orderReference) setPendingReference(data.orderReference);
       // Keep the button disabled while the browser leaves for checkout.
       fallbackTimerRef.current = window.setTimeout(
         () => setShowFallback(true),
@@ -380,6 +387,7 @@ export function OrderBuilder({
       navigationTimerRef.current = window.setTimeout(() => {
         inFlightRef.current = false;
         setSubmitting(false);
+        setHandoff(false);
         setShowFallback(true);
         setError(
           "Checkout did not open automatically. Tap the secure link below, or tap Pay again to resume this order."
@@ -405,6 +413,7 @@ export function OrderBuilder({
       );
       inFlightRef.current = false;
       setSubmitting(false);
+      setHandoff(false);
     } finally {
       window.clearTimeout(apiTimer);
     }
@@ -1081,6 +1090,66 @@ export function OrderBuilder({
         </form>
       </aside>
       </div>
+
+      {handoff ? (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-paper/95 px-5 py-8 backdrop-blur-sm"
+          role="status"
+          aria-live="polite"
+        >
+          <div className="w-full max-w-sm rounded-3xl border border-ink/10 bg-white p-6 shadow-2xl">
+            <div className="flex items-center gap-3">
+              <span
+                className="h-5 w-5 animate-spin rounded-full border-2 border-forest/15 border-t-forest"
+                aria-hidden="true"
+              />
+              <p className="text-sm font-semibold text-forest">
+                {checkoutUrl
+                  ? "Opening Novac checkout"
+                  : "Creating your order"}
+              </p>
+            </div>
+            <p className="mt-3 text-xs leading-6 text-ink/60">
+              {checkoutUrl
+                ? "Your order is saved. Novac's secure page can take a few seconds to appear. Stay on this screen and do not close the tab."
+                : "Saving your order and holding today's prices. This usually takes about a second."}
+            </p>
+            <dl className="mt-4 space-y-2 rounded-2xl bg-ink/5 p-3 text-xs">
+              <div className="flex items-center justify-between gap-3">
+                <dt className="text-ink/50">{transport ? "Route" : "Kitchen"}</dt>
+                <dd className="font-semibold text-forest">{vendor.name}</dd>
+              </div>
+              <div className="flex items-center justify-between gap-3">
+                <dt className="text-ink/50">Total</dt>
+                <dd className="font-mono font-semibold text-forest">
+                  {formatNaira(totalKobo)}
+                </dd>
+              </div>
+              {pendingReference ? (
+                <div className="flex items-center justify-between gap-3">
+                  <dt className="text-ink/50">Reference</dt>
+                  <dd className="font-mono text-[11px] text-forest">
+                    {pendingReference}
+                  </dd>
+                </div>
+              ) : null}
+            </dl>
+            {checkoutUrl && showFallback ? (
+              <a
+                href={checkoutUrl}
+                className="btn-primary mt-4 w-full no-underline"
+              >
+                Open checkout now
+              </a>
+            ) : null}
+            <p className="mt-4 border-t border-ink/10 pt-3 text-[11px] leading-5 text-ink/40">
+              Your {transport ? "ticket" : "kitchen ticket"} is created only
+              after Novac Verify confirms the payment. If the page seems stuck,
+              give it up to 15 seconds before retrying.
+            </p>
+          </div>
+        </div>
+      ) : null}
     </>
   );
 }

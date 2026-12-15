@@ -317,6 +317,10 @@ export function RiderConsole() {
                       autoComplete="off"
                       required
                     />
+                    <p className="text-[11px] leading-4 text-ink/40">
+                      Ask the kitchen for the 6-character code on their screen.
+                      The student does not have this code.
+                    </p>
                     <button
                       type="submit"
                       className="btn-primary w-full"
@@ -351,7 +355,8 @@ export function RiderConsole() {
                     />
                     <p className="text-[11px] leading-4 text-ink/40">
                       Ask the student for the 4-digit code on their order page.
-                      Do not complete the delivery without it.
+                      The kitchen pickup code will not work here. Do not
+                      complete the delivery without it.
                     </p>
                     <button
                       type="submit"
