@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { getDb } from "@/lib/db";
 import { acceptOrder, markOrderReady } from "@/lib/order-actions";
 import {
@@ -10,6 +10,7 @@ import {
   pickupLabel,
 } from "@/lib/notification-copy";
 import {
+  defaultNotificationProvider,
   processPendingNotifications,
   queueOrderNotification,
   type NotificationProvider,
@@ -244,5 +245,129 @@ describe("notification outbox", () => {
     // Test env has no provider keys, so email rows are simulated, not lost.
     expect(rows.every((row) => row.channel === "EMAIL")).toBe(true);
     expect(rows.every((row) => row.status === "SIMULATED")).toBe(true);
+  });
+});
+
+describe("email provider selection", () => {
+  const keys = ["BREVO_API_KEY", "RESEND_API_KEY", "EMAIL_FROM"] as const;
+  let original: Record<string, string | undefined> = {};
+
+  beforeEach(() => {
+    original = {};
+    for (const key of keys) original[key] = process.env[key];
+    for (const key of keys) delete process.env[key];
+  });
+
+  afterEach(() => {
+    for (const key of keys) {
+      if (original[key] === undefined) delete process.env[key];
+      else process.env[key] = original[key];
+    }
+    vi.unstubAllGlobals();
+  });
+
+  function stubFetch(response: { ok: boolean; status: number; body: unknown }) {
+    const calls: Array<{ url: string; init: RequestInit }> = [];
+    vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
+      calls.push({ url, init });
+      return {
+        ok: response.ok,
+        status: response.status,
+        text: async () => JSON.stringify(response.body),
+      };
+    });
+    return calls;
+  }
+
+  it("prefers Brevo and sends a verified single sender", async () => {
+    process.env.EMAIL_FROM = "Nosh <owner@gmail.com>";
+    process.env.BREVO_API_KEY = "xkeysib-test";
+    process.env.RESEND_API_KEY = "re_test";
+    const calls = stubFetch({
+      ok: true,
+      status: 201,
+      body: { messageId: "<2026@relay.brevo.com>" },
+    });
+
+    const result = await defaultNotificationProvider.sendEmail({
+      to: "ada@example.com",
+      subject: "Ready for pickup",
+      text: "Pickup code: 7KD9AM",
+      html: "<p>Pickup code: 7KD9AM</p>",
+    });
+
+    expect(calls).toHaveLength(1);
+    expect(calls[0].url).toBe("https://api.brevo.com/v3/smtp/email");
+    const headers = calls[0].init.headers as Record<string, string>;
+    expect(headers["api-key"]).toBe("xkeysib-test");
+    const payload = JSON.parse(String(calls[0].init.body));
+    expect(payload.sender).toEqual({ name: "Nosh", email: "owner@gmail.com" });
+    expect(payload.to).toEqual([{ email: "ada@example.com" }]);
+    expect(payload.htmlContent).toBe("<p>Pickup code: 7KD9AM</p>");
+    expect(payload.textContent).toBe("Pickup code: 7KD9AM");
+    expect(result).toMatchObject({
+      status: "SENT",
+      provider: "brevo",
+      providerMessageId: "<2026@relay.brevo.com>",
+    });
+  });
+
+  it("accepts a bare sender address and surfaces Brevo errors", async () => {
+    process.env.EMAIL_FROM = "owner@gmail.com";
+    process.env.BREVO_API_KEY = "xkeysib-test";
+    const calls = stubFetch({
+      ok: false,
+      status: 400,
+      body: { message: "Sender not verified" },
+    });
+
+    const result = await defaultNotificationProvider.sendEmail({
+      to: "ada@example.com",
+      subject: "Ready",
+      text: "body",
+      html: "<p>body</p>",
+    });
+
+    const payload = JSON.parse(String(calls[0].init.body));
+    expect(payload.sender).toEqual({ email: "owner@gmail.com" });
+    expect(result).toMatchObject({
+      status: "FAILED",
+      provider: "brevo",
+      error: "Sender not verified",
+    });
+  });
+
+  it("still falls back to Resend when only its key is set", async () => {
+    process.env.EMAIL_FROM = "Nosh <onboarding@resend.dev>";
+    process.env.RESEND_API_KEY = "re_test";
+    const calls = stubFetch({
+      ok: true,
+      status: 200,
+      body: { id: "email_123" },
+    });
+
+    const result = await defaultNotificationProvider.sendEmail({
+      to: "ada@example.com",
+      subject: "Ready",
+      text: "body",
+      html: "<p>body</p>",
+    });
+
+    expect(calls[0].url).toBe("https://api.resend.com/emails");
+    expect(result).toMatchObject({ status: "SENT", provider: "resend" });
+  });
+
+  it("stores SIMULATED when no provider key is set", async () => {
+    process.env.EMAIL_FROM = "Nosh <owner@gmail.com>";
+
+    const result = await defaultNotificationProvider.sendEmail({
+      to: "ada@example.com",
+      subject: "Ready",
+      text: "body",
+      html: "<p>body</p>",
+    });
+
+    expect(result.status).toBe("SIMULATED");
+    expect(result.provider).toContain("not configured");
   });
 });

@@ -6,6 +6,8 @@ import type {
 import { getDb } from "@/lib/db";
 import {
   emailProviderConfigured,
+  getBrevoApiKey,
+  getEmailProvider,
   getFeatureNotifications,
   getNotificationFromEmail,
   getNovacMode,
@@ -126,21 +128,57 @@ function stringField(json: unknown, ...paths: Array<string[]>): string | null {
   return null;
 }
 
+/** `Nosh <owner@example.com>` or `owner@example.com` to a Brevo sender. */
+function parseSenderAddress(from: string): { name?: string; email: string } {
+  const match = from.match(/^\s*(.*?)\s*<([^>]+)>\s*$/);
+  if (!match) return { email: from.trim() };
+  const name = match[1].replace(/^"|"$/g, "").trim();
+  return name ? { name, email: match[2].trim() } : { email: match[2].trim() };
+}
+
 export const defaultNotificationProvider: NotificationProvider = {
   async sendEmail({ to, subject, text, html }) {
-    const apiKey = getResendApiKey();
     const from = getNotificationFromEmail();
-    if (!apiKey || !from) {
+    const brevoKey = getBrevoApiKey();
+    const resendKey = getResendApiKey();
+    if (!from || (!brevoKey && !resendKey)) {
       return {
         status: "SIMULATED",
-        provider: "none (Resend not configured)",
+        provider: "none (email provider not configured)",
         error: "Email provider is not configured; message stored for audit.",
       };
     }
+
+    if (brevoKey) {
+      const response = await postJson(
+        "https://api.brevo.com/v3/smtp/email",
+        {
+          sender: parseSenderAddress(from),
+          to: [{ email: to }],
+          subject,
+          htmlContent: html,
+          textContent: text,
+        },
+        { "api-key": brevoKey, Accept: "application/json" }
+      );
+      if (!response.ok) {
+        return {
+          status: "FAILED",
+          provider: "brevo",
+          error: errorFromJson(response.json, `Brevo HTTP ${response.status}`),
+        };
+      }
+      return {
+        status: "SENT",
+        provider: "brevo",
+        providerMessageId: stringField(response.json, ["messageId"]),
+      };
+    }
+
     const response = await postJson(
       "https://api.resend.com/emails",
       { from, to: [to], subject, text, html },
-      { Authorization: `Bearer ${apiKey}` }
+      { Authorization: `Bearer ${resendKey}` }
     );
     if (!response.ok) {
       return {
@@ -284,7 +322,7 @@ async function processRows(
     } catch (error) {
       result = {
         status: "FAILED",
-        provider: row.channel === "EMAIL" ? "resend" : row.channel === "WHATSAPP" ? "whatsapp-cloud-api" : "termii",
+        provider: row.channel === "EMAIL" ? getEmailProvider() ?? "none" : row.channel === "WHATSAPP" ? "whatsapp-cloud-api" : "termii",
         error:
           error instanceof Error
             ? error.message.slice(0, 500)
@@ -456,6 +494,7 @@ export async function queueAndDispatchOrderNotification(
 export function notificationConfigSummary() {
   return {
     enabled: getFeatureNotifications(),
+    provider: getEmailProvider(),
     email: emailProviderConfigured(),
     whatsapp: whatsappProviderConfigured(),
     sms: smsProviderConfigured(),

@@ -282,10 +282,10 @@ lazily (order poll, admin overview, cron) up to three attempts. The admin
 console’s **Notification log** shows `SENT`, `FAILED` or `SIMULATED`.
 
 - **Email (first):** branded HTML ticket (summary table, money breakdown,
-  pickup-code block, CTA) sent via [Resend](https://resend.com) when
-  `RESEND_API_KEY` and `EMAIL_FROM` are set (free tier is enough for launch;
-  without a verified domain Resend’s test sender only delivers to the account
-  owner’s email, see below). Until a provider is set, rows are stored as
+  pickup-code block, CTA) sent through [Brevo](https://www.brevo.com) when
+  `BREVO_API_KEY` and `EMAIL_FROM` are set, or through
+  [Resend](https://resend.com) when only `RESEND_API_KEY` is set. Brevo wins
+  when both keys exist. Until a provider is set, rows are stored as
   `SIMULATED` for audit.
 - **WhatsApp:** automated sending uses the WhatsApp Cloud API when
   `WHATSAPP_ACCESS_TOKEN` + `WHATSAPP_PHONE_NUMBER_ID` are set. Independently
@@ -298,13 +298,40 @@ console’s **Notification log** shows `SENT`, `FAILED` or `SIMULATED`.
 
 #### Email that reaches students
 
-Until a sending domain is verified, only the Resend account owner receives
-email. The pickup, delivery and ticket codes are always shown on the order
-page too, so nothing depends on email arriving. The admin **Notification log**
-shows a red banner with the failure count and the last Resend error while the
-sender is the test address or any email fails.
+Email is optional. The pickup, delivery and ticket codes are always shown on
+the order page, so nothing depends on email arriving. Nosh sends through Brevo
+when `BREVO_API_KEY` is set, which is the free route that reaches any inbox
+without owning a domain. The admin **Notification log** shows a red banner
+while the sender is Resend's test address or any email fails.
 
-Owner steps (Nosh does not buy or verify a domain for you):
+**Brevo without a domain (free tier, 300 emails a day)**
+
+Brevo verifies a single sender address rather than a whole domain, so an
+address you already own is enough.
+
+1. In Brevo, open **Senders, Domains & Dedicated IPs**, then **Senders**, and
+   add the address that should appear in the From line. Enter the code Brevo
+   emails you.
+2. Open **SMTP & API**, then **API keys**, and create a key with only
+   **Transactional email: Read/write**. Copy it once; Brevo does not show it
+   again.
+3. Add it to Vercel as `BREVO_API_KEY` (Project, Settings, Environment
+   Variables, or `vercel env add BREVO_API_KEY production`).
+4. Set `EMAIL_FROM` to the verified sender exactly, for example
+   `EMAIL_FROM="Nosh <you@gmail.com>"`, then redeploy. A mismatch is refused by
+   Brevo and appears as `FAILED` in the Notification log.
+5. Place a test order with a different email address and confirm the log shows
+   `SENT` with provider `brevo`.
+
+A free mailbox such as Gmail is not DKIM aligned for its own domain when
+another service sends it, so some recipients may see the message in spam. For a
+real launch, verify a domain and send from it.
+
+**Resend with a domain (permanent sender)**
+
+Resend's `onboarding@resend.dev` sender only delivers to the Resend account
+owner. Nosh keeps Resend as a fallback when `RESEND_API_KEY` is set and
+`BREVO_API_KEY` is not.
 
 1. Own a domain you control DNS for (for example `yourdomain.com`).
 2. In Resend, open **Domains**, choose **Add Domain**, enter the domain
@@ -463,7 +490,8 @@ Every variable is listed in `.env.example`. Required for a working payment flow:
 | `FEATURE_PAYOUTS` | Enable settlement batches |
 | `FEATURE_DELIVERY` | Enable delivery zones, rider jobs and delivery checkout (default true) |
 | `FEATURE_TICKETS` | Enable shuttle tickets (default false) |
-| `EMAIL_FROM` | Email sender; needs a Resend-verified domain to reach students |
+| `EMAIL_FROM` | Sender name and address; must be a Brevo-verified sender, or an address on a Resend-verified domain |
+| `BREVO_API_KEY` | Brevo transactional email key; preferred provider when set |
 | `FEATURE_SPLIT` | Enable optional split settlement |
 | `CRON_SECRET` | Protects the optional auto-reject cron endpoint |
 

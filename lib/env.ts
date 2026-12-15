@@ -160,8 +160,23 @@ export function getResendApiKey(): string | null {
   return optional("RESEND_API_KEY") ?? null;
 }
 
+export function getBrevoApiKey(): string | null {
+  return optional("BREVO_API_KEY") ?? null;
+}
+
+/**
+ * Brevo wins when both keys are present, because its free tier allows a
+ * verified single sender (no domain), while Resend's test sender only
+ * delivers to the account owner. Resend stays as the fallback.
+ */
+export function getEmailProvider(): "brevo" | "resend" | null {
+  if (getBrevoApiKey()) return "brevo";
+  if (getResendApiKey()) return "resend";
+  return null;
+}
+
 export function emailProviderConfigured(): boolean {
-  return Boolean(getResendApiKey() && getNotificationFromEmail());
+  return Boolean(getEmailProvider() && getNotificationFromEmail());
 }
 
 export function getWhatsAppAccessToken(): string | null {
@@ -213,6 +228,7 @@ export function envPresence(): Record<string, boolean> {
     NOVAC_PUBLIC_KEY: Boolean(optional("NOVAC_PUBLIC_KEY")),
     NOVAC_SECRET_KEY: Boolean(optional("NOVAC_SECRET_KEY")),
     NEXT_PUBLIC_APP_URL: Boolean(optional("NEXT_PUBLIC_APP_URL")),
+    BREVO_API_KEY: Boolean(optional("BREVO_API_KEY")),
     RESEND_API_KEY: Boolean(optional("RESEND_API_KEY")),
     EMAIL_FROM: Boolean(optional("EMAIL_FROM")),
     NOTIFICATION_FROM_EMAIL: Boolean(optional("NOTIFICATION_FROM_EMAIL")),
