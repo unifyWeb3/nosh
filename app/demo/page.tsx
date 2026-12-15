@@ -9,6 +9,13 @@ import {
   novacKeysPresent,
 } from "@/lib/env";
 import { formatNaira } from "@/lib/money";
+import {
+  DEMO_MULTI_KITCHEN_LOGIN,
+  DEMO_PIN,
+  DEMO_RIDER_LOGIN,
+  DEMO_STUDENT_LOGIN,
+  DEMO_VENDOR_LOGINS,
+} from "@/lib/demo-accounts";
 
 export const dynamic = "force-dynamic";
 
@@ -25,6 +32,10 @@ interface DemoVendor {
   isOpen: boolean;
   items: number;
   collected: number;
+}
+
+function demoLoginFor(slug: string) {
+  return DEMO_VENDOR_LOGINS.find((entry) => entry.slug === slug) ?? null;
 }
 
 async function loadDemo(): Promise<{
@@ -85,7 +96,7 @@ const JUDGE_STEPS = [
   },
   {
     title: "Accept as the kitchen",
-    body: "Sign in to /vendor/login with a seeded staff phone and PIN 123456. Accept, mark ready, then type the student's pickup code to collect. The console poll is 5 seconds and chimes on a new order.",
+    body: "Sign in at /vendor/login. Mama Put is 08000000001, Suya Spot 08000000002 and Green Bowl 08000000003, all with PIN 123456. Open the new order, tap Accept, then Mark ready. The console polls every 5 seconds and chimes on a new order.",
   },
   {
     title: "Let the 10-minute rule work",
@@ -101,7 +112,7 @@ const JUDGE_STEPS = [
   },
   {
     title: "Take the job as a rider",
-    body: "Mark the delivery ready as the kitchen. Sign in at /rider/login with the demo rider (see README), take the job, confirm pickup with the kitchen code, then complete it with the student's four-digit delivery code.",
+    body: "Mark the delivery ready as the kitchen. Sign in at /rider/login with 08000000011 and PIN 123456, take the job, confirm pickup with the kitchen code, then complete it with the student's four-digit delivery code.",
   },
   {
     title: "Pay the rider",
@@ -221,45 +232,134 @@ export default async function DemoPage() {
               </h2>
             </div>
             <p className="text-xs text-ink/45">
-              Seeded staff phones are listed in the README. Every account uses
-              PIN <span className="font-mono">123456</span>.
+              Every kitchen has its own staff number. Tap Sign in on a card, or
+              open <span className="font-mono">/vendor/login</span>. The PIN for
+              every demo account is <span className="font-mono">{DEMO_PIN}</span>.
             </p>
           </div>
           <div className="mt-5 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-            {demo.vendors.map((vendor) => (
-              <div key={vendor.slug} className="card flex flex-col p-5">
-                <div className="flex items-start justify-between gap-2">
-                  <h3 className="text-lg text-forest">{vendor.name}</h3>
-                  <span
-                    className={
-                      vendor.isOpen
-                        ? "pill border-leaf/30 bg-leaf/10 text-forest"
-                        : "pill border-ink/15 bg-ink/5 text-ink/45"
-                    }
-                  >
-                    {vendor.isOpen ? "open" : "closed"}
-                  </span>
+            {demo.vendors.map((vendor) => {
+              const login = demoLoginFor(vendor.slug);
+              return (
+                <div key={vendor.slug} className="card flex flex-col p-5">
+                  <div className="flex items-start justify-between gap-2">
+                    <h3 className="text-lg text-forest">{vendor.name}</h3>
+                    <span
+                      className={
+                        vendor.isOpen
+                          ? "pill border-leaf/30 bg-leaf/10 text-forest"
+                          : "pill border-ink/15 bg-ink/5 text-ink/45"
+                      }
+                    >
+                      {vendor.isOpen ? "open" : "closed"}
+                    </span>
+                  </div>
+                  <p className="mt-1 text-xs text-ink/45">{vendor.location}</p>
+                  <p className="mt-3 text-xs text-ink/55">
+                    {vendor.items} menu items · {vendor.collected} collected
+                    orders
+                  </p>
+                  {login ? (
+                    <div className="mt-3 rounded-xl border border-ink/10 bg-ink/5 px-3 py-2">
+                      <p className="text-[10px] font-semibold uppercase tracking-[0.14em] text-ink/40">
+                        Staff sign in
+                      </p>
+                      <div className="mt-1 flex items-center justify-between gap-2">
+                        <p className="font-mono text-xs text-forest">
+                          {login.phone}
+                        </p>
+                        <Link
+                          href={`/vendor/login?phone=${login.phone}`}
+                          className="text-[11px] font-semibold text-forest underline"
+                        >
+                          Sign in
+                        </Link>
+                      </div>
+                    </div>
+                  ) : null}
+                  <div className="mt-4 flex flex-1 items-end gap-2">
+                    <Link
+                      href={`/v/${vendor.slug}`}
+                      className="btn-primary btn-small no-underline"
+                    >
+                      Order
+                    </Link>
+                    <span className="rounded-lg bg-ink/5 px-2 py-1 font-mono text-[10px] text-ink/45">
+                      /v/{vendor.slug}
+                    </span>
+                  </div>
                 </div>
-                <p className="mt-1 text-xs text-ink/45">{vendor.location}</p>
-                <p className="mt-3 text-xs text-ink/55">
-                  {vendor.items} menu items · {vendor.collected} collected orders
-                </p>
-                <div className="mt-4 flex flex-1 items-end gap-2">
-                  <Link
-                    href={`/v/${vendor.slug}`}
-                    className="btn-primary btn-small no-underline"
-                  >
-                    Order
-                  </Link>
-                  <span className="rounded-lg bg-ink/5 px-2 py-1 font-mono text-[10px] text-ink/45">
-                    /v/{vendor.slug}
-                  </span>
-                </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
         </section>
       )}
+
+      <section className="mt-12">
+        <div className="card p-6 sm:p-8">
+          <div className="grid gap-8 md:grid-cols-[0.85fr_1.15fr]">
+            <div>
+              <p className="eyebrow">For kitchens</p>
+              <h2 className="mt-2 text-2xl text-forest sm:text-3xl">
+                Accept an order, start to finish
+              </h2>
+              <p className="mt-3 text-sm leading-6 text-ink/60">
+                The kitchen board only shows paid orders, and only for the
+                kitchen that number belongs to. A random phone number is refused
+                on purpose, so start from a demo kitchen below.
+              </p>
+              <div className="mt-5 flex flex-wrap gap-2">
+                <Link
+                  href={`/vendor/login?phone=${DEMO_VENDOR_LOGINS[0].phone}`}
+                  className="btn-primary btn-small no-underline"
+                >
+                  Sign in as Mama Put
+                </Link>
+                <Link
+                  href="/vendor/login"
+                  className="btn-ghost btn-small no-underline"
+                >
+                  All staff sign in
+                </Link>
+              </div>
+            </div>
+            <ol className="space-y-4">
+              {[
+                {
+                  title: "Fill the kitchen number",
+                  body: `At /vendor/login, tap Use beside the kitchen. The phone and PIN ${DEMO_PIN} fill in. Tap Open the console.`,
+                },
+                {
+                  title: "Accept the new order",
+                  body: "The paid order appears under New orders with a 10 minute countdown. Tap Accept. If nobody accepts in time, the order is refunded in full.",
+                },
+                {
+                  title: "Mark it ready",
+                  body: "When the food is packed, tap Mark ready. The card then shows the student's six-character pickup code.",
+                },
+                {
+                  title: "Hand it over",
+                  body: "Type that code into Collect a pickup order at the top of the board and tap Collect order. The order closes and the vendor balance grows.",
+                },
+              ].map((step, index) => (
+                <li key={step.title} className="flex gap-3">
+                  <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-forest font-mono text-[11px] font-bold text-paper">
+                    {index + 1}
+                  </span>
+                  <div>
+                    <p className="text-sm font-semibold text-forest">
+                      {step.title}
+                    </p>
+                    <p className="mt-1 text-xs leading-6 text-ink/60">
+                      {step.body}
+                    </p>
+                  </div>
+                </li>
+              ))}
+            </ol>
+          </div>
+        </div>
+      </section>
 
       <section className="mt-14">
         <p className="eyebrow">Judge path</p>
@@ -294,23 +394,30 @@ export default async function DemoPage() {
                 <tr>
                   <td className="font-semibold">Student</td>
                   <td className="text-xs text-ink/55">
-                    Order at <span className="font-mono">/v/[slug]</span> as a guest,
-                    or sign in at <span className="font-mono">/me/login</span> with
-                    the demo student account from the README.
+                    Sign in at <span className="font-mono">/me/login</span> with{" "}
+                    <span className="font-mono">{DEMO_STUDENT_LOGIN.phone}</span>{" "}
+                    and PIN <span className="font-mono">{DEMO_PIN}</span>. Guest
+                    checkout stays open at{" "}
+                    <span className="font-mono">/v/[slug]</span>.
                   </td>
                 </tr>
                 <tr>
                   <td className="font-semibold">Vendor</td>
                   <td className="text-xs text-ink/55">
-                    <span className="font-mono">/vendor/login</span> · staff phone
-                    + PIN <span className="font-mono">123456</span>
+                    <span className="font-mono">/vendor/login</span> · Mama Put{" "}
+                    <span className="font-mono">08000000001</span>, Suya Spot{" "}
+                    <span className="font-mono">08000000002</span>, Green Bowl{" "}
+                    <span className="font-mono">08000000003</span>, all three
+                    kitchens <span className="font-mono">08000000009</span>. PIN{" "}
+                    <span className="font-mono">{DEMO_PIN}</span>.
                   </td>
                 </tr>
                 <tr>
                   <td className="font-semibold">Rider</td>
                   <td className="text-xs text-ink/55">
-                    <span className="font-mono">/rider/login</span> · demo rider phone
-                    from the README + PIN <span className="font-mono">123456</span>
+                    <span className="font-mono">/rider/login</span> ·{" "}
+                    <span className="font-mono">{DEMO_RIDER_LOGIN.phone}</span>{" "}
+                    and PIN <span className="font-mono">{DEMO_PIN}</span>
                   </td>
                 </tr>
                 <tr>
@@ -357,9 +464,8 @@ export default async function DemoPage() {
               the admin settlement table.
             </li>
             <li>
-              <strong className="text-forest">Not built:</strong> student
-              accounts, rider delivery, and multi-item rating. Nosh is pickup
-              only.
+              <strong className="text-forest">Not built:</strong> saved cards,
+              multi-vendor carts, and delivery outside the seeded campus zones.
             </li>
           </ul>
           <p className="mt-4 border-t border-ink/10 pt-3 text-[11px] text-ink/40">

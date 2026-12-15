@@ -2,12 +2,42 @@
 
 import { useState } from "react";
 import Link from "next/link";
+import {
+  DEMO_MULTI_KITCHEN_LOGIN,
+  DEMO_PIN,
+  DEMO_VENDOR_LOGINS,
+} from "@/lib/demo-accounts";
 
-export function VendorLogin() {
-  const [phone, setPhone] = useState("");
-  const [pin, setPin] = useState("");
+interface VendorLoginProps {
+  demo?: boolean;
+  initialPhone?: string;
+}
+
+export function VendorLogin({ demo = false, initialPhone }: VendorLoginProps) {
+  const matchedKitchen = demo
+    ? DEMO_VENDOR_LOGINS.find((entry) => entry.phone === initialPhone)
+    : undefined;
+  const matchedOwner =
+    demo && DEMO_MULTI_KITCHEN_LOGIN.phone === initialPhone
+      ? DEMO_MULTI_KITCHEN_LOGIN
+      : undefined;
+  const initialAccount = matchedKitchen?.name ?? matchedOwner?.name ?? null;
+
+  const [phone, setPhone] = useState(
+    matchedKitchen?.phone ?? matchedOwner?.phone ?? ""
+  );
+  const [pin, setPin] = useState(initialAccount ? DEMO_PIN : "");
+  const [filled, setFilled] = useState<string | null>(initialAccount);
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+
+  function useAccount(name: string, number: string) {
+    setPhone(number);
+    setPin(DEMO_PIN);
+    setFilled(name);
+    setError(null);
+    document.getElementById("staff-phone")?.focus({ preventScroll: true });
+  }
 
   async function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -49,6 +79,7 @@ export function VendorLogin() {
             refreshes every five seconds and chimes on a new order.
           </p>
           <ul className="mt-6 space-y-2 text-sm text-ink/60">
+            <li>· Each kitchen signs in with its own staff number.</li>
             <li>· No payment confirmation, no ticket.</li>
             <li>· Unaccepted orders refund automatically after 10 minutes.</li>
             <li>· Sign out properly to switch kitchens on a shared phone.</li>
@@ -58,7 +89,8 @@ export function VendorLogin() {
         <div className="card p-6 sm:p-8">
           <h2 className="text-xl text-forest">Staff sign in</h2>
           <p className="mt-1 text-xs leading-5 text-ink/45">
-            Use the phone number and six-digit PIN the admin set for you.
+            Use the staff phone number and the six-digit staff PIN. This is not
+            the admin password, and numbers outside the staff list are refused.
           </p>
           <form onSubmit={submit} className="mt-5 space-y-4">
             <div>
@@ -94,6 +126,11 @@ export function VendorLogin() {
                 pattern="\d{6}"
               />
             </div>
+            {filled ? (
+              <p className="text-[11px] leading-5 text-forest/70" role="status">
+                Filled {filled}. Tap Open the console.
+              </p>
+            ) : null}
             {error ? (
               <p className="rounded-xl border border-clay/30 bg-clay/5 p-3 text-xs leading-5 text-clay">
                 {error}
@@ -107,9 +144,71 @@ export function VendorLogin() {
               {submitting ? "Signing in..." : "Open the console"}
             </button>
           </form>
+
+          {demo ? (
+            <div className="mt-6 border-t border-ink/10 pt-5">
+              <p className="text-xs font-semibold uppercase tracking-[0.16em] text-ink/45">
+                Demo kitchens
+              </p>
+              <p className="mt-1 text-[11px] leading-5 text-ink/45">
+                Each kitchen has its own number. Tap one to fill the form. The
+                PIN for every demo account is{" "}
+                <span className="font-mono">{DEMO_PIN}</span>.
+              </p>
+              <ul className="mt-3 space-y-2">
+                {DEMO_VENDOR_LOGINS.map((entry) => (
+                  <li
+                    key={entry.phone}
+                    className="flex items-center justify-between gap-2"
+                  >
+                    <div className="min-w-0">
+                      <p className="truncate text-xs font-semibold text-forest">
+                        {entry.name}
+                      </p>
+                      <p className="font-mono text-[11px] text-ink/50">
+                        {entry.phone}
+                        {entry.note ? ` · ${entry.note}` : ""}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => useAccount(entry.name, entry.phone)}
+                      className="rounded-full border border-ink/15 px-3 py-1 text-[11px] font-semibold text-forest transition hover:border-forest hover:bg-forest hover:text-paper"
+                    >
+                      Use
+                    </button>
+                  </li>
+                ))}
+                <li className="flex items-center justify-between gap-2">
+                  <div className="min-w-0">
+                    <p className="truncate text-xs font-semibold text-forest">
+                      {DEMO_MULTI_KITCHEN_LOGIN.name}
+                    </p>
+                    <p className="font-mono text-[11px] text-ink/50">
+                      {DEMO_MULTI_KITCHEN_LOGIN.phone} ·{" "}
+                      {DEMO_MULTI_KITCHEN_LOGIN.note}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      useAccount(
+                        DEMO_MULTI_KITCHEN_LOGIN.name,
+                        DEMO_MULTI_KITCHEN_LOGIN.phone
+                      )
+                    }
+                    className="rounded-full border border-ink/15 px-3 py-1 text-[11px] font-semibold text-forest transition hover:border-forest hover:bg-forest hover:text-paper"
+                  >
+                    Use
+                  </button>
+                </li>
+              </ul>
+            </div>
+          ) : null}
+
           <p className="mt-4 text-[11px] leading-5 text-ink/40">
-            Demo staff accounts are listed in the repository README. See the{" "}
-            <Link href="/demo">demo guide</Link> for the full walkthrough.
+            See the <Link href="/demo">demo guide</Link> for the full
+            walkthrough, including how to accept an order.
           </p>
         </div>
       </div>

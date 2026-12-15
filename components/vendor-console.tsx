@@ -1010,6 +1010,24 @@ function OrderColumn({
                   </p>
                 ) : null}
 
+                {order.fulfilment === "DELIVERY" &&
+                (order.status === "READY" || order.status === "ASSIGNED") ? (
+                  <div className="mt-2 flex items-center justify-between gap-3 rounded-lg border border-dashed border-forest/25 bg-forest/5 px-3 py-2">
+                    <div>
+                      <p className="text-[11px] font-semibold text-forest">
+                        Rider pickup code
+                      </p>
+                      <p className="text-[10px] leading-4 text-ink/45">
+                        Read this to the rider when they collect the food. The
+                        student&apos;s 4-digit delivery code is separate.
+                      </p>
+                    </div>
+                    <p className="shrink-0 font-mono text-sm font-bold tracking-[0.2em] text-forest">
+                      {order.pickupCode}
+                    </p>
+                  </div>
+                ) : null}
+
                 {order.specialInstructions ? (
                   <p className="mt-2 rounded-lg border-l-4 border-gold/70 bg-gold/10 px-3 py-2 text-xs leading-5 text-[#7c5c1d]">
                     <span className="font-semibold">Student note:</span> “
