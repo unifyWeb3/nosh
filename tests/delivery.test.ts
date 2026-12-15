@@ -1,6 +1,8 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { getDb } from "@/lib/db";
 import {
+  DELIVERY_CODE_LOCK_MS,
+  DELIVERY_CODE_MAX_FAILURES,
   failDeliveryBeforePickup,
   markDeliveryDelivered,
   markDeliveryPickedUp,
@@ -220,6 +222,67 @@ describe("rider jobs", () => {
     expect(delivered.status).toBe("DELIVERED");
     expect(delivered.deliveredAt).not.toBeNull();
     expect(delivered.customerPhone).toBeNull();
+  });
+
+  it("locks the job after too many wrong delivery codes, even for the right code", async () => {
+    const vendor = await createTestVendor();
+    const rider = await createTestRider();
+    const { order } = await createTestOrder({
+      vendorId: vendor.id,
+      status: "PICKED_UP",
+      fulfilment: "DELIVERY",
+      deliveryCode: "4321",
+      riderId: rider.id,
+    });
+    const start = new Date("2026-12-14T12:00:00.000Z");
+
+    for (let attempt = 1; attempt < DELIVERY_CODE_MAX_FAILURES; attempt += 1) {
+      await expect(
+        markDeliveryDelivered(rider.id, order.id, `000${attempt}`, start)
+      ).rejects.toMatchObject({ code: "BAD_CODE" });
+    }
+    const counted = await getDb().order.findUniqueOrThrow({ where: { id: order.id } });
+    expect(counted.deliveryCodeFailures).toBe(DELIVERY_CODE_MAX_FAILURES - 1);
+
+    // The last allowed miss starts the lock.
+    await expect(
+      markDeliveryDelivered(rider.id, order.id, "9999", start)
+    ).rejects.toMatchObject({ code: "CODE_LOCKED", status: 429 });
+
+    // While locked, even the correct code is refused, so guessing gains nothing.
+    const duringLock = new Date(start.getTime() + DELIVERY_CODE_LOCK_MS - 60_000);
+    await expect(
+      markDeliveryDelivered(rider.id, order.id, "4321", duringLock)
+    ).rejects.toMatchObject({ code: "CODE_LOCKED" });
+    const locked = await getDb().order.findUniqueOrThrow({ where: { id: order.id } });
+    expect(locked.status).toBe("PICKED_UP");
+    expect(locked.deliveredAt).toBeNull();
+
+    // After the lock passes, the right code completes the delivery and resets the counter.
+    const afterLock = new Date(start.getTime() + DELIVERY_CODE_LOCK_MS + 1_000);
+    const delivered = await markDeliveryDelivered(rider.id, order.id, "4321", afterLock);
+    expect(delivered.status).toBe("DELIVERED");
+    const done = await getDb().order.findUniqueOrThrow({ where: { id: order.id } });
+    expect(done.deliveryCodeFailures).toBe(0);
+    expect(done.deliveryCodeLockedUntil).toBeNull();
+  });
+
+  it("does not count wrong codes from a rider who does not hold the job", async () => {
+    const vendor = await createTestVendor();
+    const rider = await createTestRider();
+    const other = await createTestRider();
+    const { order } = await createTestOrder({
+      vendorId: vendor.id,
+      status: "PICKED_UP",
+      fulfilment: "DELIVERY",
+      deliveryCode: "4321",
+      riderId: rider.id,
+    });
+    await expect(
+      markDeliveryDelivered(other.id, order.id, "0000")
+    ).rejects.toMatchObject({ code: "NOT_FOUND" });
+    const untouched = await getDb().order.findUniqueOrThrow({ where: { id: order.id } });
+    expect(untouched.deliveryCodeFailures).toBe(0);
   });
 
   it("does not let the kitchen collect a delivery order with a pickup code", async () => {

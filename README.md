@@ -132,7 +132,8 @@ real transfer was made for demo data.
 12. The student page shows **Rider on the way** and a four-digit delivery code.
     The rider enters that code to complete the delivery. A wrong code is
     rejected, and the rider never receives the student's delivery code from the
-    server.
+    server. Five wrong codes lock the job for 15 minutes, counted in the
+    database, so the four digits cannot be guessed.
 13. Open the admin **Delivery** tab to see the live board, delivery zones,
     rider approvals and bank details, and rider earnings. Run **Run rider
     payouts** to pay each rider the delivery fees for completed deliveries,

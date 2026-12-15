@@ -804,13 +804,32 @@ export async function markDeliveryPickedUp(
   return riderOrderView(updated, { includeCustomer: true });
 }
 
+/**
+ * The delivery code is four digits, so wrong guesses are capped: after
+ * DELIVERY_CODE_MAX_FAILURES misses the job locks for DELIVERY_CODE_LOCK_MS.
+ * That turns trying all 10,000 codes into weeks of work. The count lives on
+ * the order row, not in memory, so it holds across serverless instances.
+ */
+export const DELIVERY_CODE_MAX_FAILURES = 5;
+export const DELIVERY_CODE_LOCK_MS = 15 * 60 * 1000;
+
+function lockedMessage(until: Date, now: Date): string {
+  const minutes = Math.max(1, Math.ceil((until.getTime() - now.getTime()) / 60_000));
+  return `Too many wrong delivery codes. This job is locked for ${minutes} more minute${
+    minutes === 1 ? "" : "s"
+  }. Confirm the code with the student, or contact Nosh support.`;
+}
+
 export async function markDeliveryDelivered(
   riderId: string,
   orderId: string,
-  rawCode: string
+  rawCode: string,
+  now: Date = new Date()
 ): Promise<RiderOrderView> {
   const code = rawCode.trim();
-  const updated = await getDb().$transaction(async (tx) => {
+  // A wrong code must still commit its failure count, so the transaction
+  // returns an outcome instead of throwing, and the error is raised after.
+  const outcome = await getDb().$transaction(async (tx) => {
     const order = await lockedOrder(tx, orderId);
     if (!order || order.riderId !== riderId) {
       throw new ApiError(404, "Job not found.", "NOT_FOUND");
@@ -822,21 +841,60 @@ export async function markDeliveryDelivered(
         "INVALID_STATE"
       );
     }
-    if (!order.deliveryCode || order.deliveryCode !== code) {
-      throw new ApiError(
-        400,
-        "That delivery code does not match. Ask the student for the 4-digit code.",
-        "BAD_CODE"
-      );
+    if (
+      order.deliveryCodeLockedUntil &&
+      order.deliveryCodeLockedUntil.getTime() > now.getTime()
+    ) {
+      return { kind: "locked" as const, until: order.deliveryCodeLockedUntil };
     }
-    return tx.order.update({
+    if (!order.deliveryCode || order.deliveryCode !== code) {
+      const failures = order.deliveryCodeFailures + 1;
+      if (failures >= DELIVERY_CODE_MAX_FAILURES) {
+        const until = new Date(now.getTime() + DELIVERY_CODE_LOCK_MS);
+        await tx.order.update({
+          where: { id: order.id },
+          data: { deliveryCodeFailures: 0, deliveryCodeLockedUntil: until },
+        });
+        return { kind: "locked" as const, until };
+      }
+      await tx.order.update({
+        where: { id: order.id },
+        data: { deliveryCodeFailures: failures },
+      });
+      return {
+        kind: "wrong" as const,
+        remaining: DELIVERY_CODE_MAX_FAILURES - failures,
+      };
+    }
+    const delivered = await tx.order.update({
       where: { id: order.id },
-      data: { status: "DELIVERED", deliveredAt: new Date() },
+      data: {
+        status: "DELIVERED",
+        deliveredAt: now,
+        deliveryCodeFailures: 0,
+        deliveryCodeLockedUntil: null,
+      },
       include: riderOrderInclude,
     });
+    return { kind: "delivered" as const, order: delivered };
   });
-  await queueAndDispatchOrderNotification(updated.id, "DELIVERED");
-  return riderOrderView(updated, { includeCustomer: false });
+
+  if (outcome.kind === "locked") {
+    throw new ApiError(429, lockedMessage(outcome.until, now), "CODE_LOCKED");
+  }
+  if (outcome.kind === "wrong") {
+    throw new ApiError(
+      400,
+      `That delivery code does not match. Ask the student for the 4-digit code. ${
+        outcome.remaining
+      } ${outcome.remaining === 1 ? "try" : "tries"} left before a ${Math.round(
+        DELIVERY_CODE_LOCK_MS / 60_000
+      )}-minute lock.`,
+      "BAD_CODE"
+    );
+  }
+  await queueAndDispatchOrderNotification(outcome.order.id, "DELIVERED");
+  return riderOrderView(outcome.order, { includeCustomer: false });
 }
 
 /**
