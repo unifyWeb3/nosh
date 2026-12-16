@@ -57,6 +57,7 @@ gets there, and makes the payment the thing that creates the ticket.
 | --- | --- |
 | Live app | <https://nosh-oxunify.vercel.app> |
 | Demo video | <https://youtu.be/QHIe1OtGxeQ> |
+| Launch post on X | <https://x.com/oxunify/status/2133017694861414543> |
 | Repository | <https://github.com/unifyWeb3/nosh> |
 | Health | <https://nosh-oxunify.vercel.app/api/health> |
 | Verified order | [`NOSH-MAMAPUT-09DB9A81`](https://nosh-oxunify.vercel.app/o/NOSH-MAMAPUT-09DB9A81) |
@@ -69,7 +70,8 @@ lunch rush from the student menu through Novac checkout, the ten-minute accept
 rule, the kitchen console and a rider delivery, then the admin board that
 settles the money.
 
-**[ Watch on YouTube ↗ ](https://youtu.be/QHIe1OtGxeQ)**
+**[ Watch on YouTube ↗ ](https://youtu.be/QHIe1OtGxeQ)** ·
+**[ Launch post on X ↗ ](https://x.com/oxunify/status/2133017694861414543)**
 
 ## Judge path
 
