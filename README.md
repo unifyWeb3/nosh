@@ -324,8 +324,14 @@ address you already own is enough.
    `SENT` with provider `brevo`.
 
 A free mailbox such as Gmail is not DKIM aligned for its own domain when
-another service sends it, so some recipients may see the message in spam. For a
-real launch, verify a domain and send from it.
+another service sends it. Brevo keeps the display name but rewrites the address
+domain to `<account-id>.brevosend.com`, so the delivered From line reads
+`Nosh <you@xxxx.brevosend.com>`. Some recipients may still see the message in
+spam. For a real launch, verify a domain and send from it.
+
+Verified live on 2026-12-15: a production order notification to an outside
+inbox was recorded as `SENT` with provider `brevo` and a Brevo relay message id,
+and the branded HTML ticket arrived with the order reference and summary intact.
 
 **Resend with a domain (permanent sender)**
 
